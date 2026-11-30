@@ -175,6 +175,44 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
   });
+  test('shared surprise publishes only its notice and restores the author copy',
+      () async {
+    final fixture = CloudFixture('samuel');
+    addTearDown(fixture.account.dispose);
+    final surprise = textNode('Solo para la fecha', id: 'surprise').copyWith(
+      authorId: 'samuel',
+      isSurprise: true,
+      surpriseUnlockAt: DateTime.now().add(const Duration(days: 3)),
+      tags: ['privado'],
+      partnerReplyText: 'mensaje reservado',
+    );
+    final book = sampleBook(
+      'sealed',
+      'samuel',
+      NotebookSharingMode.sharedViewOnly,
+      nodes: [surprise],
+    );
+    const path = 'secureCouples/sala-5314/notebooks/sealed';
+    final written = await fixture.sync([book]);
+    final notice = BentoNode.fromJson(Map<String, dynamic>.from(
+        (fixture.records[path]!['nodes'] as List).single as Map));
+    expect(notice.isSealedSurprise, isTrue);
+    expect(notice.tags, isEmpty);
+    expect(notice.partnerReplyText, isEmpty);
+    expect(jsonEncode(notice.toJson()), isNot(contains('Solo para la fecha')));
+    expect(
+        (written.mergedLocalNotebooks.single.nodes.single.payload
+                as QuotePayload)
+            .quoteText,
+        'Solo para la fecha');
+
+    final recovered = await fixture.sync([]);
+    expect(
+        (recovered.mergedLocalNotebooks.single.nodes.single.payload
+                as QuotePayload)
+            .quoteText,
+        'Solo para la fecha');
+  });
   for (final shared in [true, false]) {
     test(
         'interrupted ${shared ? "shared" : "private"} deletion finishes in the cloud',
