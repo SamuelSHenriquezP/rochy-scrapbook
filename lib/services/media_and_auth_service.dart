@@ -6,11 +6,13 @@ import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:video_player/video_player.dart';
+import 'media_object_url.dart';
 
 /// Servicio desacoplado para selección de fotos/videos de galería, grabación
 /// de notas de voz y autenticación biométrica offline-first.
@@ -34,6 +36,10 @@ class MediaAndAuthService {
         'webm' => 'video/webm',
         'mp3' => 'audio/mpeg',
         'm4a' || 'aac' => 'audio/mp4',
+        'ogg' || 'opus' => 'audio/ogg',
+        'wav' => 'audio/wav',
+        'flac' => 'audio/flac',
+        'aif' || 'aiff' => 'audio/aiff',
         _ => 'image/jpeg',
       };
 
@@ -142,12 +148,15 @@ class MediaAndAuthService {
       final hasPerm = await _recorder!.hasPermission();
       if (!hasPerm) return false;
 
-      final dir = await ensureMediaDir();
-      final path =
-          '${dir.path}${Platform.pathSeparator}voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      var path = '';
+      if (!kIsWeb) {
+        final dir = await ensureMediaDir();
+        path =
+            '${dir.path}${Platform.pathSeparator}voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
+      }
       await _recorder!.start(
         const RecordConfig(
-          encoder: AudioEncoder.aacLc,
+          encoder: kIsWeb ? AudioEncoder.wav : AudioEncoder.aacLc,
           bitRate: 64000,
           sampleRate: 22050,
         ),
@@ -165,11 +174,48 @@ class MediaAndAuthService {
   Future<String?> stopVoiceRecording() async {
     try {
       final path = await _recorder?.stop();
+      if (kIsWeb && path != null && path.startsWith('blob:')) {
+        try {
+          final response = await http.get(Uri.parse(path));
+          if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
+            return null;
+          }
+          return Uri.dataFromBytes(response.bodyBytes, mimeType: 'audio/wav')
+              .toString();
+        } finally {
+          revokeMediaObjectUrl(path);
+        }
+      }
       return path;
     } on MissingPluginException {
       return null;
     } catch (_) {
       return null;
+    }
+  }
+
+  Future<void> cancelVoiceRecording() async {
+    try {
+      await _recorder?.cancel();
+    } on PlatformException {
+      // A recorder that never started has no recording to cancel.
+    } on MissingPluginException {
+      // No microphone access on this platform.
+    }
+  }
+
+  Future<bool> setVoiceRecordingPaused(bool paused) async {
+    final recorder = _recorder;
+    if (recorder == null) return false;
+    try {
+      if (paused) {
+        await recorder.pause();
+      } else {
+        await recorder.resume();
+      }
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

@@ -24,6 +24,7 @@ import 'cards/habit_chips_card_widget.dart';
 import 'cards/location_pin_card_widget.dart';
 import 'cards/love_letter_card_widget.dart';
 import 'cards/mood_pulse_card_widget.dart';
+import 'cards/music_playlist_card_widget.dart';
 import 'cards/palette_mood_card_widget.dart';
 import 'cards/photo_hero_card_widget.dart';
 import 'cards/photo_strip_card_widget.dart';
@@ -82,6 +83,13 @@ Widget buildPolymorphicBentoCard({
         showPaperGrain: showPaperGrain,
       ),
     final AudioNotePayload payload => AudioMemoryCardWidget(
+        node: node,
+        payload: payload,
+        theme: theme,
+        relationHighlight: highlight,
+        showPaperGrain: showPaperGrain,
+      ),
+    final MusicPlaylistPayload payload => MusicPlaylistCardWidget(
         node: node,
         payload: payload,
         theme: theme,

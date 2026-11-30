@@ -12,6 +12,7 @@ import 'package:rochy/widgets/cards/keepsake_card_widget.dart';
 import 'package:rochy/widgets/cards/photo_strip_card_widget.dart';
 import 'package:rochy/widgets/editors/keepsake_entries_editor.dart';
 import 'package:rochy/widgets/editors/node_editor_sheet.dart';
+import 'package:rochy/widgets/rochy_color_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rochy/services/rochy_cloud_sync_service.dart';
 import 'fixtures/bento_samples.dart';
@@ -106,7 +107,7 @@ void main() {
     expect(BentoNodeType.fromWire('planTicket'), BentoNodeType.planTicket);
     expect(
         BentoNodeType.fromWire('vintageTicket'), BentoNodeType.vintageTicket);
-    expect(BentoNodeType.values, hasLength(25));
+    expect(BentoNodeType.values, hasLength(26));
   });
 
   testWidgets('gallery layout, order and framing save together',
@@ -289,6 +290,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<PhotoStripCardWidget>(preview).payload.frameAt(3).y,
         greaterThan(0));
+    await tester.tap(find.byTooltip('Deshacer cambio'));
+    await tester.pumpAndSettle();
+    expect(
+        tester.widget<PhotoStripCardWidget>(preview).payload.frameAt(3).y, 0);
+    await tester.tap(find.byTooltip('Rehacer cambio'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<PhotoStripCardWidget>(preview).payload.frameAt(3).y,
+        greaterThan(0));
+
+    final gapSlider = find.byKey(const ValueKey('strip_photo_gap'));
+    tester.widget<Slider>(gapSlider).onChangeStart!(4);
+    tester.widget<Slider>(gapSlider).onChanged!(7);
+    await tester.pump();
+    tester.widget<Slider>(gapSlider).onChanged!(12);
+    tester.widget<Slider>(gapSlider).onChangeEnd!(12);
+    await tester.pumpAndSettle();
+    expect(tester.widget<PhotoStripCardWidget>(preview).payload.photoGap, 12);
+    await tester.tap(find.byTooltip('Deshacer cambio'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<PhotoStripCardWidget>(preview).payload.photoGap, 4);
+    await tester.tap(find.byTooltip('Rehacer cambio'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<PhotoStripCardWidget>(preview).payload.photoGap, 12);
+    tester
+        .widget<Slider>(find.byKey(const ValueKey('strip_photo_margin')))
+        .onChanged!(10);
+    await tester.pumpAndSettle();
+    final backgroundButton =
+        find.widgetWithText(OutlinedButton, 'Fondo del carrete');
+    tester.widget<OutlinedButton>(backgroundButton).onPressed!();
+    await tester.pumpAndSettle();
+    const chosen = Color(0xFF241941);
+    tester
+        .widget<RochyColorPickerBox>(find.byType(RochyColorPickerBox))
+        .onColorChanged(chosen);
+    await tester.pump();
+    await tester.tap(find.text('Aplicar'));
+    await tester.pumpAndSettle();
+    final tile =
+        find.descendant(of: preview, matching: find.byType(PhotoStripTile));
+    expect(tester.widget<PhotoStripTile>(tile.first).backgroundColor, chosen);
     await tester.tap(find.text('Ocultar distribución'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Elegir fotos'));
@@ -308,6 +350,9 @@ void main() {
     expect(restored.captionAt(3), 'Primera');
     expect(restored.frameAt(3).zoom, 1.9);
     expect(restored.frameAt(3).x, greaterThan(0));
+    expect(restored.photoGap, 12);
+    expect(restored.photoMargin, 10);
+    expect(restored.photoBackgroundHex, chosen.toARGB32());
   });
 
   testWidgets('eight photos fit the collage and open in the viewer',
@@ -327,6 +372,9 @@ void main() {
         imageUrls: List.filled(8, img),
         layoutMode: layout,
         collageColumns: 4,
+        photoGap: 20,
+        photoMargin: 20,
+        photoBackgroundHex: 0xFF241941,
         photoCaptions: List.generate(8, (i) => 'Pie de foto ${i + 1}'),
       );
       await tester.pumpWidget(ProviderScope(
@@ -409,6 +457,18 @@ void main() {
     );
     await tester.tap(
         find.descendant(of: first, matching: find.byTooltip('Bajar elemento')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Deshacer cambio'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: first, matching: find.text('Detalle 1')),
+        findsOneWidget);
+    await tester.tap(find.byTooltip('Deshacer cambio'));
+    await tester.pumpAndSettle();
+    expect(find.text('Un detalle'), findsOneWidget);
+    await tester.tap(find.byTooltip('Rehacer cambio'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Rehacer cambio'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
     final saved = container.read(bentoCanvasProvider).nodes.single.payload
@@ -486,6 +546,13 @@ void main() {
     await tester.ensureVisible(find.text('Terracota'));
     await tester.tap(find.text('Terracota'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Deshacer cambio'));
+    await tester.pumpAndSettle();
+    final terracotta = find.widgetWithText(ChoiceChip, 'Terracota');
+    expect(tester.widget<ChoiceChip>(terracotta).selected, isFalse);
+    await tester.tap(find.byTooltip('Rehacer cambio'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(terracotta).selected, isTrue);
     await Scrollable.ensureVisible(tester.element(find.text('Elegir color')),
         alignment: .5);
     await tester.pumpAndSettle();

@@ -7,8 +7,10 @@ import 'package:image_picker/image_picker.dart';
 import '../../models/bento_node.dart';
 import '../../providers/bento_canvas_provider.dart';
 import '../../services/location_service.dart';
+import '../../services/media_and_auth_service.dart';
 import '../../theme/rochy_theme.dart';
 import '../bento_size_picker.dart';
+import '../audio_playlist_player.dart';
 import '../editorial_image.dart';
 import '../cards/bento_card_shell.dart' show BentoRelationHighlight;
 import '../cards/photo_strip_card_widget.dart'
@@ -19,6 +21,8 @@ import '../rochy_sketch_pad.dart';
 import '../staggered_bento_grid.dart';
 import 'keepsake_entries_editor.dart';
 import 'module_history_dialog.dart';
+import 'music_song_editor.dart';
+import 'node_editor_draft_history.dart';
 import 'photo_strip_preview_tile.dart';
 import 'rochy_photo_crop_sheet.dart';
 import 'rochy_video_trim_sheet.dart';
@@ -142,7 +146,25 @@ class _NodeEditorSheetBody extends ConsumerStatefulWidget {
       _NodeEditorSheetBodyState();
 }
 
+typedef _EditorRevision = ({
+  BentoNode node,
+  List<TextEditingValue> text,
+  bool manualSize,
+  bool useLinkSource,
+  String videoSource,
+  String rawVideo,
+  int selectedPhoto,
+});
+
 class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
+  NodeEditorDraftHistory<_EditorRevision>? _draftHistory;
+  late final DateTime _draftCreatedAt;
+  bool _updatingDraft = false;
+  bool _restoringDraft = false;
+  int _draftRestoreGeneration = 0;
+  Object? _editGroup;
+  Object? _textEditGroup;
+  Timer? _textEditTimer;
   int _step = 0; // 0 = Contenido, 1 = Estilo & Diseño
   bool _useLinkSource = false;
 
@@ -160,15 +182,15 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   late String _authorId;
   late bool _isSurprise;
 
-  late final TextEditingController _titleCtrl;
-  late final TextEditingController _secondaryCtrl;
-  late final TextEditingController _tertiaryCtrl;
-  late final TextEditingController _bodyCtrl;
-  late final TextEditingController _photographerNoteCtrl;
-  late final TextEditingController _videoPosterCtrl;
-  late final TextEditingController _mediaLinkCtrl;
-  late final TextEditingController _itemsCtrl;
-  late final TextEditingController _tagsCtrl;
+  final _titleCtrl = TextEditingController();
+  final _secondaryCtrl = TextEditingController();
+  final _tertiaryCtrl = TextEditingController();
+  final _bodyCtrl = TextEditingController();
+  final _photographerNoteCtrl = TextEditingController();
+  final _videoPosterCtrl = TextEditingController();
+  final _mediaLinkCtrl = TextEditingController();
+  final _itemsCtrl = TextEditingController();
+  final _tagsCtrl = TextEditingController();
   late String _iconKey;
   late LocationPinStyle _pinStyle;
   late int _starCount;
@@ -184,6 +206,9 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   String _stripLayout = 'collage';
   int _stripColumns = 0;
   List<int> _stripRows = [];
+  int _stripGap = 4;
+  int _stripMargin = 0;
+  int? _stripBackgroundHex;
   int _selectedStripPhoto = 0;
   bool _pickingStripPhotos = false;
   bool _previewStripLayout = false;
@@ -211,10 +236,10 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       <TextEditingController>[];
   final List<TextEditingController> _aboutDetailCtrls =
       <TextEditingController>[];
-  late final TextEditingController _topSizeCtrl;
-  late final TextEditingController _bottomSizeCtrl;
-  late final TextEditingController _shoeSizeCtrl;
-  late final TextEditingController _accSizeCtrl;
+  final _topSizeCtrl = TextEditingController();
+  final _bottomSizeCtrl = TextEditingController();
+  final _shoeSizeCtrl = TextEditingController();
+  final _accSizeCtrl = TextEditingController();
   List<WardrobeSizeEntry> _wardrobeSizes = <WardrobeSizeEntry>[];
   final List<int> _wardrobeSizeRowIds = <int>[];
   int _nextWardrobeSizeRowId = 0;
@@ -229,6 +254,13 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   String _answerSamuel = '';
   String _answerRochy = '';
   late String _localAudioPath;
+  List<RochyAudioTrack> _audioTracks = [];
+  bool _autoAdvanceAudio = true;
+  late final MediaAndAuthService _audioRecordingService;
+  bool _audioBusy = false;
+  bool _recordingPaused = false;
+  Timer? _recordingClock;
+  final _recordingElapsed = Stopwatch();
   late bool _autoPlayMuted;
   double? _latitude;
   double? _longitude;
@@ -240,7 +272,119 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   @override
   void initState() {
     super.initState();
-    final existing = widget.existingNode;
+    _audioRecordingService = ref.read(mediaAndAuthServiceProvider);
+    _draftCreatedAt = widget.existingNode?.createdAt ?? DateTime.now();
+    _loadDraft(widget.existingNode);
+    for (final controller in _draftControllers) {
+      controller.addListener(() => _refreshPreview(controller));
+    }
+    _draftHistory = NodeEditorDraftHistory(_captureDraft(), _sameDraft);
+  }
+
+  List<TextEditingController> get _draftControllers => [
+        _titleCtrl,
+        _secondaryCtrl,
+        _tertiaryCtrl,
+        _bodyCtrl,
+        _photographerNoteCtrl,
+        _videoPosterCtrl,
+        _mediaLinkCtrl,
+        _itemsCtrl,
+        _tagsCtrl,
+        _topSizeCtrl,
+        _bottomSizeCtrl,
+        _shoeSizeCtrl,
+        _accSizeCtrl,
+      ];
+
+  TextEditingController _trackedText([String text = '']) {
+    final controller = TextEditingController(text: text);
+    controller.addListener(() => _refreshPreview(controller));
+    return controller;
+  }
+
+  _EditorRevision _captureDraft() => (
+        node: _buildDraftNode(forHistory: true),
+        text: [for (final controller in _draftControllers) controller.value],
+        manualSize: _manualSize,
+        useLinkSource: _useLinkSource,
+        videoSource: _videoSource,
+        rawVideo: _rawPickedVideoPath,
+        selectedPhoto: _selectedStripPhoto,
+      );
+
+  bool _sameDraft(_EditorRevision a, _EditorRevision b) =>
+      a.manualSize == b.manualSize &&
+      a.useLinkSource == b.useLinkSource &&
+      a.videoSource == b.videoSource &&
+      a.rawVideo == b.rawVideo &&
+      sameEditorValue(a.text.map((value) => value.text).toList(),
+          b.text.map((value) => value.text).toList()) &&
+      sameEditorValue(a.node.toJson(), b.node.toJson());
+
+  @override
+  void setState(VoidCallback update) {
+    if (_updatingDraft) {
+      update();
+      return;
+    }
+    super.setState(() {
+      _updatingDraft = true;
+      try {
+        update();
+      } finally {
+        _updatingDraft = false;
+      }
+      final history = _draftHistory;
+      if (history != null && !_restoringDraft) {
+        history.record(_captureDraft(), group: _editGroup ?? _textEditGroup);
+      }
+    });
+  }
+
+  void _beginDraftGesture() {
+    _textEditTimer?.cancel();
+    _editGroup = Object();
+  }
+
+  void _endDraftGesture() {
+    _editGroup = null;
+    _draftHistory?.endGroup();
+  }
+
+  void _restoreDraftHistory({required bool redo}) {
+    final snapshot = redo ? _draftHistory?.redo() : _draftHistory?.undo();
+    if (snapshot == null) return;
+    _linkInspectDebounce?.cancel();
+    _textEditTimer?.cancel();
+    _endDraftGesture();
+    _restoringDraft = true;
+    try {
+      FocusScope.of(context).unfocus();
+      setState(() {
+        final oldControllers = [
+          ..._threadCaptionCtrls,
+          ..._aboutPrefixCtrls,
+          ..._aboutDetailCtrls,
+        ];
+        _threadCaptionCtrls.clear();
+        _aboutPrefixCtrls.clear();
+        _aboutDetailCtrls.clear();
+        _wardrobeSizeRowIds.clear();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          for (final controller in oldControllers) {
+            controller.dispose();
+          }
+        });
+        _loadDraft(snapshot.node, snapshot: snapshot);
+        _draftRestoreGeneration++;
+      });
+    } finally {
+      _restoringDraft = false;
+    }
+  }
+
+  void _loadDraft(BentoNode? existing, {_EditorRevision? snapshot}) {
     _colSpan = existing?.colSpan ?? _defaultColSpan(widget.type);
     _rowSpan = existing?.rowSpan ?? _defaultRowSpan(widget.type);
     _manualSize = existing != null;
@@ -355,7 +499,13 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           sec = p.subtitle;
           ter = p.recordedAtLabel;
           media = p.coverImageUrl;
-          _localAudioPath = p.localAudioPath;
+          _audioTracks = List.of(p.effectiveTracks);
+          _autoAdvanceAudio = p.playContinuously;
+        case final MusicPlaylistPayload p:
+          t = p.title;
+          sec = p.subtitle;
+          _audioTracks = List.of(p.tracks);
+          _autoAdvanceAudio = p.playContinuously;
         case final CheckListPayload p:
           t = p.title;
           sec = p.footerHint;
@@ -411,6 +561,9 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           _stripLayout = p.layoutMode;
           _stripColumns = p.collageColumns;
           _stripRows = List.of(p.collageRows);
+          _stripGap = p.photoGap;
+          _stripMargin = p.photoMargin;
+          _stripBackgroundHex = p.photoBackgroundHex;
           _stripFrames = List.generate(_stripImages.length, photos.frameAt);
           _stripCaptions = List.generate(_stripImages.length, photos.captionAt);
         case final MoodPulsePayload p:
@@ -443,8 +596,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           _threadStyle = p.threadStyle;
           for (final item in _threadPhotos) {
             _threadCaptionCtrls.add(
-              TextEditingController(text: item.caption)
-                ..addListener(_refreshPreview),
+              _trackedText(item.caption),
             );
           }
         case final CoupleQuestionPayload p:
@@ -455,12 +607,10 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           t = p.title;
           for (final entry in p.entries) {
             _aboutPrefixCtrls.add(
-              TextEditingController(text: entry.prefix)
-                ..addListener(_refreshPreview),
+              _trackedText(entry.prefix),
             );
             _aboutDetailCtrls.add(
-              TextEditingController(text: entry.detail)
-                ..addListener(_refreshPreview),
+              _trackedText(entry.detail),
             );
           }
         case final WardrobeClosetPayload p:
@@ -469,7 +619,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           bottomSize = p.bottomSize;
           shoeSize = p.shoeSize;
           accSize = p.accessorySize;
-          _wardrobeSizes = List<WardrobeSizeEntry>.of(p.effectiveSizeEntries);
+          _wardrobeSizes = List.of(
+              snapshot == null ? p.effectiveSizeEntries : p.sizeEntries);
           _wardrobeItems = List<WardrobeItem>.of(p.items);
       }
     } else if (widget.type == BentoNodeType.wardrobeCloset) {
@@ -492,10 +643,10 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           : const <String>['Ella es', 'Ella tiene', 'Ella siempre'];
       for (final prefix in prefixes) {
         _aboutPrefixCtrls.add(
-          TextEditingController(text: prefix)..addListener(_refreshPreview),
+          _trackedText(prefix),
         );
         _aboutDetailCtrls.add(
-          TextEditingController()..addListener(_refreshPreview),
+          _trackedText(),
         );
       }
     }
@@ -504,36 +655,41 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         media.startsWith('http://') || media.startsWith('https://');
     _lastInspectedMediaUrl = existing != null ? media.trim() : '';
 
-    _titleCtrl = TextEditingController(text: t)..addListener(_refreshPreview);
-    _secondaryCtrl = TextEditingController(text: sec)
-      ..addListener(_refreshPreview);
-    _tertiaryCtrl = TextEditingController(text: ter)
-      ..addListener(_refreshPreview);
-    _bodyCtrl = TextEditingController(text: body)..addListener(_refreshPreview);
-    _photographerNoteCtrl = TextEditingController(
-        text: payload is PhotoHeroPayload ? payload.photographerNote : '')
-      ..addListener(_refreshPreview);
-    _videoPosterCtrl = TextEditingController(
-        text: payload is VideoMemoryPayload ? payload.thumbnailUrl : '')
-      ..addListener(_refreshPreview);
-    _mediaLinkCtrl = TextEditingController(text: media)
-      ..addListener(_refreshPreview);
-    _itemsCtrl = TextEditingController(text: items)
-      ..addListener(_refreshPreview);
-    _tagsCtrl = TextEditingController(
-      text: existing?.tags.join(', ') ?? '',
-    );
-    _topSizeCtrl = TextEditingController(text: topSize)
-      ..addListener(_refreshPreview);
-    _bottomSizeCtrl = TextEditingController(text: bottomSize)
-      ..addListener(_refreshPreview);
-    _shoeSizeCtrl = TextEditingController(text: shoeSize)
-      ..addListener(_refreshPreview);
-    _accSizeCtrl = TextEditingController(text: accSize)
-      ..addListener(_refreshPreview);
+    final controllers = _draftControllers;
+    if (snapshot != null) {
+      _manualSize = snapshot.manualSize;
+      _useLinkSource = snapshot.useLinkSource;
+      _videoSource = snapshot.videoSource;
+      _rawPickedVideoPath = snapshot.rawVideo;
+      _selectedStripPhoto = snapshot.selectedPhoto;
+      for (var i = 0; i < controllers.length; i++) {
+        controllers[i].value = snapshot.text[i];
+      }
+      _lastInspectedMediaUrl = _mediaLinkCtrl.text.trim();
+      return;
+    }
+    final values = [
+      t,
+      sec,
+      ter,
+      body,
+      if (payload is PhotoHeroPayload) payload.photographerNote else '',
+      if (payload is VideoMemoryPayload) payload.thumbnailUrl else '',
+      media,
+      items,
+      existing?.tags.join(', ') ?? '',
+      topSize,
+      bottomSize,
+      shoeSize,
+      accSize,
+    ];
+    for (var i = 0; i < controllers.length; i++) {
+      controllers[i].text = values[i];
+    }
   }
 
-  void _refreshPreview() {
+  void _refreshPreview([Object? controller]) {
+    if (_restoringDraft) return;
     if (_useLinkSource &&
         (widget.type == BentoNodeType.photoHero ||
             widget.type == BentoNodeType.videoMemory)) {
@@ -543,7 +699,18 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         _scheduleLinkAspectDetect(url);
       }
     }
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    _textEditGroup = controller;
+    try {
+      setState(() {});
+    } finally {
+      _textEditGroup = null;
+    }
+    if (controller != null) {
+      _textEditTimer?.cancel();
+      _textEditTimer = Timer(
+          const Duration(milliseconds: 650), () => _draftHistory?.endGroup());
+    }
   }
 
   void _scheduleLinkAspectDetect(String url) {
@@ -562,7 +729,12 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
 
   @override
   void dispose() {
+    _recordingClock?.cancel();
+    if (_isRecordingAudio && !_audioBusy) {
+      unawaited(_audioRecordingService.cancelVoiceRecording());
+    }
     _linkInspectDebounce?.cancel();
+    _textEditTimer?.cancel();
     _titleCtrl.dispose();
     _secondaryCtrl.dispose();
     _tertiaryCtrl.dispose();
@@ -588,25 +760,27 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     super.dispose();
   }
 
-  List<AboutHerEntry> _currentAboutHerEntries() {
+  List<AboutHerEntry> _currentAboutHerEntries({bool forHistory = false}) {
     final len = math.min(_aboutPrefixCtrls.length, _aboutDetailCtrls.length);
     final entries = <AboutHerEntry>[];
     for (var i = 0; i < len; i++) {
-      final prefix = _aboutPrefixCtrls[i].text.trim();
-      final detail = _aboutDetailCtrls[i].text.trim();
-      if (prefix.isNotEmpty || detail.isNotEmpty) {
+      final rawPrefix = _aboutPrefixCtrls[i].text;
+      final rawDetail = _aboutDetailCtrls[i].text;
+      final prefix = forHistory ? rawPrefix : rawPrefix.trim();
+      final detail = forHistory ? rawDetail : rawDetail.trim();
+      if (forHistory || prefix.isNotEmpty || detail.isNotEmpty) {
         entries.add(AboutHerEntry(prefix: prefix, detail: detail));
       }
     }
     return entries;
   }
 
-  List<PolaroidThreadItem> _currentThreadItems() {
+  List<PolaroidThreadItem> _currentThreadItems({bool forHistory = false}) {
     return List<PolaroidThreadItem>.generate(_threadPhotos.length, (i) {
       final cap = i < _threadCaptionCtrls.length
-          ? _threadCaptionCtrls[i].text.trim()
+          ? _threadCaptionCtrls[i].text
           : _threadPhotos[i].caption;
-      return _threadPhotos[i].copyWith(caption: cap);
+      return _threadPhotos[i].copyWith(caption: forHistory ? cap : cap.trim());
     });
   }
 
@@ -628,6 +802,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           3,
         BentoNodeType.checkList ||
         BentoNodeType.giftWish ||
+        BentoNodeType.musicPlaylist ||
         BentoNodeType.photoStrip =>
           3,
         BentoNodeType.locationPin => 1,
@@ -687,7 +862,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             item.copyWith(text: item.text.trim()),
       ];
 
-  BentoPayload _buildPayload() {
+  BentoPayload _buildPayload({bool forHistory = false}) {
     final t = _titleCtrl.text.trim();
     final sec = _secondaryCtrl.text.trim();
     final ter = _tertiaryCtrl.text.trim();
@@ -783,9 +958,13 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             title: t,
             subtitle: sec,
             coverImageUrl: media,
-            durationSeconds: prev?.durationSeconds ?? 28,
+            durationSeconds: _audioTracks.firstOrNull?.durationSeconds ??
+                prev?.durationSeconds ??
+                0,
             recordedAtLabel: ter,
-            localAudioPath: _localAudioPath,
+            localAudioPath: _audioTracks.firstOrNull?.source ?? '',
+            tracks: List.of(_audioTracks),
+            playContinuously: _autoAdvanceAudio,
             waveformSamples: prev?.waveformSamples ??
                 const <double>[
                   0.24,
@@ -811,10 +990,16 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                 ],
           );
         }(),
+      BentoNodeType.musicPlaylist => MusicPlaylistPayload(
+          title: t,
+          subtitle: sec,
+          tracks: List.of(_audioTracks),
+          playContinuously: _autoAdvanceAudio,
+        ),
       BentoNodeType.checkList => CheckListPayload(
           title: t,
           footerHint: sec,
-          items: _savedCheckItems,
+          items: forHistory ? List.of(_checkItems) : _savedCheckItems,
         ),
       BentoNodeType.locationPin => () {
           final prev =
@@ -844,7 +1029,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       BentoNodeType.paletteMood => PaletteMoodPayload(
           title: t,
           scentNote: sec,
-          swatchHexes: _paletteHexes,
+          swatchHexes: List.of(_paletteHexes),
           moodWords: _itemsCtrl.text
               .split(',')
               .map((s) => s.trim())
@@ -861,7 +1046,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         ),
       BentoNodeType.giftWish => GiftWishPayload(
           title: t,
-          items: _savedCheckItems,
+          items: forHistory ? List.of(_checkItems) : _savedCheckItems,
         ),
       BentoNodeType.loveLetter => LoveLetterPayload(
           title: t,
@@ -881,6 +1066,9 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           layoutMode: _stripLayout,
           collageColumns: _stripColumns,
           collageRows: List.of(_stripRows),
+          photoGap: _stripGap,
+          photoMargin: _stripMargin,
+          photoBackgroundHex: _stripBackgroundHex,
           frames: List.of(_stripFrames),
           photoCaptions: List.of(_stripCaptions),
         ),
@@ -909,36 +1097,40 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         ),
       BentoNodeType.sketchDoodle => SketchDoodlePayload(
           title: t,
-          strokes: _sketchStrokes,
+          strokes: List.of(_sketchStrokes),
         ),
       BentoNodeType.polaroidThread => PolaroidThreadPayload(
           title: t,
-          items: _currentThreadItems(),
+          items: _currentThreadItems(forHistory: forHistory),
           threadStyle: _threadStyle,
           note: sec,
         ),
       BentoNodeType.coupleQuestion => CoupleQuestionPayload(
           question: t,
-          answerSamuel: _answerSamuel.trim(),
-          answerRochy: _answerRochy.trim(),
+          answerSamuel: forHistory ? _answerSamuel : _answerSamuel.trim(),
+          answerRochy: forHistory ? _answerRochy : _answerRochy.trim(),
         ),
       BentoNodeType.aboutHer => AboutHerPayload(
           title: t,
-          entries: _currentAboutHerEntries(),
+          entries: _currentAboutHerEntries(forHistory: forHistory),
         ),
       BentoNodeType.wardrobeCloset => WardrobeClosetPayload(
           title: t,
-          sizeEntries: _wardrobeSizes
-              .where(
-                (e) => e.typeName.trim().isNotEmpty || e.size.trim().isNotEmpty,
-              )
-              .map(
-                (e) => WardrobeSizeEntry(
-                  typeName: e.typeName.trim(),
-                  size: e.size.trim(),
-                ),
-              )
-              .toList(),
+          sizeEntries: forHistory
+              ? List.of(_wardrobeSizes)
+              : _wardrobeSizes
+                  .where(
+                    (e) =>
+                        e.typeName.trim().isNotEmpty ||
+                        e.size.trim().isNotEmpty,
+                  )
+                  .map(
+                    (e) => WardrobeSizeEntry(
+                      typeName: e.typeName.trim(),
+                      size: e.size.trim(),
+                    ),
+                  )
+                  .toList(),
           items: List<WardrobeItem>.of(_wardrobeItems),
         ),
     };
@@ -973,10 +1165,10 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     return false;
   }
 
-  BentoNode _buildDraftNode() {
+  BentoNode _buildDraftNode({bool forHistory = false}) {
     return BentoNode(
       id: widget.existingNode?.id ??
-          'node_${widget.type.name}_${DateTime.now().microsecondsSinceEpoch}',
+          'node_${widget.type.name}_${_draftCreatedAt.microsecondsSinceEpoch}',
       type: widget.type,
       colSpan: _colSpan,
       rowSpan: _rowSpan,
@@ -998,15 +1190,15 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       surpriseUnlockAt: _isSurprise ? _surpriseUnlockAt : null,
       partnerReplyText: widget.existingNode?.partnerReplyText ?? '',
       partnerReplyAuthor: widget.existingNode?.partnerReplyAuthor ?? '',
-      updatedAt: DateTime.now(),
+      updatedAt: forHistory ? null : DateTime.now(),
       linkedNodeIds: widget.existingNode?.linkedNodeIds ?? const <String>[],
       tags: _tagsCtrl.text
           .split(',')
           .map((s) => s.trim().replaceFirst(RegExp(r'^#+'), ''))
           .where((s) => s.isNotEmpty)
           .toList(),
-      payload: _buildPayload(),
-      createdAt: widget.existingNode?.createdAt ?? DateTime.now(),
+      payload: _buildPayload(forHistory: forHistory),
+      createdAt: _draftCreatedAt,
     );
   }
 
@@ -1204,6 +1396,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                     onSelect: () => setState(() => _selectedStripPhoto = index),
                     onFrameChanged: (frame) =>
                         setState(() => _stripFrames[index] = frame),
+                    onFrameStart: _beginDraftGesture,
+                    onFrameEnd: _endDraftGesture,
                     onMove: _stripLayout == 'carousel'
                         ? null
                         : (from, to) =>
@@ -1221,6 +1415,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           max: 3,
           value: frame.zoom,
           label: '${(frame.zoom * 100).round()} %',
+          onChangeStart: (_) => _beginDraftGesture(),
+          onChangeEnd: (_) => _endDraftGesture(),
           onChanged: (zoom) => setFrame(frame.copyWith(zoom: zoom)),
         ),
         Wrap(
@@ -1237,6 +1433,68 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               onPressed: () => setFrame(frame.copyWith(x: 0, y: 0, zoom: 1)),
               child: const Text('Centrar foto'),
             ),
+          ],
+        ),
+        _stripFrameAppearance(theme),
+      ],
+    );
+  }
+
+  Widget _stripFrameAppearance(RochyThemeData theme) {
+    Widget lengthSlider(
+            String label, String key, int value, ValueChanged<int> update) =>
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _sectionLabel('$label · $value px', theme),
+            Slider(
+              key: ValueKey(key),
+              value: value.toDouble(),
+              max: 20,
+              divisions: 20,
+              label: '$value px',
+              onChangeStart: (_) => _beginDraftGesture(),
+              onChangeEnd: (_) => _endDraftGesture(),
+              onChanged: (value) => setState(() => update(value.round())),
+            ),
+          ],
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_stripLayout != 'carousel')
+          lengthSlider('Separación entre fotos', 'strip_photo_gap', _stripGap,
+              (value) => _stripGap = value),
+        lengthSlider('Margen del carrete', 'strip_photo_margin', _stripMargin,
+            (value) => _stripMargin = value),
+        Wrap(
+          spacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () async {
+                final color = await _showEditorColor(
+                  theme,
+                  _stripBackgroundHex == null
+                      ? theme.resolveNodeBackground(_buildDraftNode())
+                      : Color(_stripBackgroundHex!),
+                  'Fondo del carrete',
+                );
+                if (mounted && color != null) {
+                  setState(() => _stripBackgroundHex = color.toARGB32());
+                }
+              },
+              icon: Icon(Icons.palette_outlined,
+                  color: _stripBackgroundHex == null
+                      ? null
+                      : Color(_stripBackgroundHex!)),
+              label: const Text('Fondo del carrete'),
+            ),
+            if (_stripBackgroundHex != null)
+              TextButton(
+                onPressed: () => setState(() => _stripBackgroundHex = null),
+                child: const Text('Usar fondo de la tarjeta'),
+              ),
           ],
         ),
       ],
@@ -1405,7 +1663,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         PolaroidThreadItem(imageUrl: trimmed),
       ];
       _threadCaptionCtrls.add(
-        TextEditingController()..addListener(_refreshPreview),
+        _trackedText(),
       );
     });
   }
@@ -1666,33 +1924,157 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     await _openVideoTrimmerOn(path, replacing: true);
   }
 
-  Future<void> _toggleVoiceRecord() async {
+  bool get _isAudioPlaylist => widget.type == BentoNodeType.audioNote;
+
+  void _addAudio(String path,
+      {required bool recorded, int durationSeconds = 0}) {
+    if (!_isAudioPlaylist) {
+      _localAudioPath = path;
+      return;
+    }
+    final prefix = recorded ? 'Grabación' : 'Audio importado';
+    var number = _audioTracks.length + 1;
+    final titles = _audioTracks.map((track) => track.title).toSet();
+    while (titles.contains('$prefix $number')) {
+      number++;
+    }
+    _audioTracks.add(RochyAudioTrack(
+      id: 'audio_${DateTime.now().microsecondsSinceEpoch}',
+      title: '$prefix $number',
+      source: path,
+      durationSeconds: durationSeconds,
+    ));
+  }
+
+  Future<bool> _toggleVoiceRecord() async {
+    if (_audioBusy) return false;
     HapticFeedback.mediumImpact();
-    final service = ref.read(mediaAndAuthServiceProvider);
-    if (_isRecordingAudio) {
-      final path = await service.stopVoiceRecording();
-      if (!mounted) return;
-      setState(() {
-        _isRecordingAudio = false;
-        if (path != null && path.isNotEmpty) {
-          _localAudioPath = path;
-        }
+    setState(() => _audioBusy = true);
+    try {
+      if (_isRecordingAudio) {
+        _recordingClock?.cancel();
+        _recordingElapsed.stop();
+        final elapsed = _recordingElapsed.elapsed;
+        final path = await _audioRecordingService.stopVoiceRecording();
+        if (!mounted) return false;
+        final saved = path != null && path.isNotEmpty;
+        setState(() {
+          _isRecordingAudio = false;
+          _recordingPaused = false;
+          if (saved) {
+            _addAudio(path,
+                recorded: true,
+                durationSeconds: (elapsed.inMilliseconds / 1000).round());
+          }
+        });
+        if (!saved) _showAudioMessage('No se pudo guardar la grabación.');
+        return saved;
+      }
+      ref.read(bentoCanvasProvider.notifier).pauseAudio();
+      final started = await _audioRecordingService.startVoiceRecording();
+      if (!mounted) {
+        if (started) await _audioRecordingService.cancelVoiceRecording();
+        return false;
+      }
+      if (!started) {
+        _showAudioMessage(
+            'No se pudo activar el micrófono. Revisa sus permisos.');
+        return false;
+      }
+      _recordingElapsed
+        ..reset()
+        ..start();
+      _recordingClock = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
       });
-    } else {
-      final started = await service.startVoiceRecording();
+      setState(() {
+        _isRecordingAudio = true;
+        _recordingPaused = false;
+      });
+      return true;
+    } finally {
+      if (mounted) setState(() => _audioBusy = false);
+    }
+  }
+
+  Future<void> _toggleRecordingPause() async {
+    if (_audioBusy || !_isRecordingAudio) return;
+    final paused = !_recordingPaused;
+    setState(() => _audioBusy = true);
+    try {
+      final changed =
+          await _audioRecordingService.setVoiceRecordingPaused(paused);
       if (!mounted) return;
-      if (started) {
-        setState(() => _isRecordingAudio = true);
+      if (!changed) {
+        _showAudioMessage(paused
+            ? 'No se pudo pausar la grabación.'
+            : 'No se pudo reanudar la grabación.');
+        return;
+      }
+      if (paused) {
+        _recordingElapsed.stop();
       } else {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Activa el permiso del micrófono para grabar una nota real.',
-            ),
-          ),
-        );
+        _recordingElapsed.start();
+      }
+      setState(() => _recordingPaused = paused);
+    } finally {
+      if (mounted) {
+        setState(() => _audioBusy = false);
+      } else {
+        await _audioRecordingService.cancelVoiceRecording();
       }
     }
+  }
+
+  void _showAudioMessage(String text) {
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _renameTrack(RochyAudioTrack track) async {
+    var title = track.title;
+    final edited = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Nombre del audio'),
+        content: TextFormField(
+          initialValue: track.title,
+          autofocus: true,
+          onChanged: (value) => title = value,
+          onFieldSubmitted: (value) => Navigator.of(context).pop(value.trim()),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.of(context).pop(title.trim()),
+              child: const Text('Aplicar')),
+        ],
+      ),
+    );
+    if (mounted && edited != null && edited.isNotEmpty) {
+      final index =
+          _audioTracks.indexWhere((candidate) => candidate.id == track.id);
+      if (index >= 0) {
+        setState(() =>
+            _audioTracks[index] = _audioTracks[index].copyWith(title: edited));
+      }
+    }
+  }
+
+  Future<void> _editMusicSong([RochyAudioTrack? song]) async {
+    final edited =
+        await showMusicSongEditor(context, _audioRecordingService, song: song);
+    if (!mounted || edited == null) return;
+    setState(() {
+      final index = _audioTracks.indexWhere((track) => track.id == edited.id);
+      if (index >= 0) {
+        _audioTracks[index] = edited;
+      } else {
+        _audioTracks.add(edited);
+      }
+    });
   }
 
   void _selectEditorStep(int step) {
@@ -2097,15 +2479,47 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             ),
           ),
 
-          if (bottomInset == 0)
-            TextButton.icon(
-              onPressed: () => setState(() => _showPreview = !_showPreview),
-              icon: Icon(_showPreview
-                  ? Icons.visibility_off_outlined
-                  : Icons.visibility_outlined),
-              label: Text(
-                  _showPreview ? 'Ocultar vista previa' : 'Ver vista previa'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                if (bottomInset == 0)
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () =>
+                            setState(() => _showPreview = !_showPreview),
+                        icon: Icon(_showPreview
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined),
+                        label: Text(_showPreview
+                            ? 'Ocultar vista previa'
+                            : 'Ver vista previa'),
+                      ),
+                    ),
+                  )
+                else
+                  const Spacer(),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Deshacer cambio',
+                  onPressed: _draftHistory?.canUndo == true
+                      ? () => _restoreDraftHistory(redo: false)
+                      : null,
+                  icon: const Icon(Icons.undo_rounded),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Rehacer cambio',
+                  onPressed: _draftHistory?.canRedo == true
+                      ? () => _restoreDraftHistory(redo: true)
+                      : null,
+                  icon: const Icon(Icons.redo_rounded),
+                ),
+              ],
             ),
+          ),
           if (_showPreview && bottomInset == 0)
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
@@ -2196,6 +2610,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               padding: EdgeInsets.fromLTRB(20, 4, 20, 16 + bottomInset),
               children: <Widget>[
                 AnimatedSwitcher(
+                  key: ValueKey(_draftRestoreGeneration),
                   duration: const Duration(milliseconds: 220),
                   child: _step == 0
                       ? Column(
@@ -2291,11 +2706,18 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: const StadiumBorder(),
                       ),
-                      onPressed: () {
-                        HapticFeedback.lightImpact();
-                        if (!_validateKeepsake()) return;
-                        widget.onSave(_buildDraftNode());
-                      },
+                      onPressed: _audioBusy
+                          ? null
+                          : () async {
+                              HapticFeedback.lightImpact();
+                              if (!_validateKeepsake()) return;
+                              if (_isRecordingAudio &&
+                                  !await _toggleVoiceRecord()) {
+                                return;
+                              }
+                              if (!mounted) return;
+                              widget.onSave(_buildDraftNode());
+                            },
                       child: Text(
                         widget.existingNode == null ? 'Agregar' : 'Guardar',
                       ),
@@ -2772,6 +3194,37 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           else
             _field('Link de carátula', _mediaLinkCtrl, 'https://...', theme),
           _frameControls(theme),
+        ];
+
+      case BentoNodeType.musicPlaylist:
+        return [
+          _field('Nombre de la playlist', _titleCtrl, 'Ej. Música que le gusta',
+              theme),
+          _field('Sobre esta lista (opcional)', _secondaryCtrl,
+              'Ej. Canciones que siempre pone en el carro', theme,
+              maxLines: 2),
+          _sectionLabel('Canciones', theme),
+          AudioPlaylistPlayer(
+            tracks: List.of(_audioTracks),
+            theme: theme,
+            songList: true,
+            onRename: _editMusicSong,
+            onMove: (from, to) => setState(
+                () => _audioTracks.insert(to, _audioTracks.removeAt(from))),
+            onRemove: (index) => setState(() => _audioTracks.removeAt(index)),
+          ),
+          OutlinedButton.icon(
+            onPressed: _editMusicSong,
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Añadir canción'),
+          ),
+          if (_audioTracks.where((track) => track.source.isNotEmpty).length > 1)
+            _editorialSwitchTile(
+              title: 'Pasar al siguiente audio automáticamente',
+              value: _autoAdvanceAudio,
+              theme: theme,
+              onChanged: (value) => setState(() => _autoAdvanceAudio = value),
+            ),
         ];
 
       case BentoNodeType.checkList:
@@ -3858,10 +4311,10 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     HapticFeedback.selectionClick();
     setState(() {
       _aboutPrefixCtrls.add(
-        TextEditingController(text: prefix)..addListener(_refreshPreview),
+        _trackedText(prefix),
       );
       _aboutDetailCtrls.add(
-        TextEditingController()..addListener(_refreshPreview),
+        _trackedText(),
       );
     });
   }
@@ -4019,15 +4472,30 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   Future<void> _chooseDesignColor(RochyThemeData theme,
       {required bool ink}) async {
     final node = _buildDraftNode();
-    var color = ink
+    final color = ink
         ? theme.resolveNodePrimaryInk(node)
         : theme.resolveNodeBackground(node);
-    final chosen = await showDialog<Color>(
+    final chosen = await _showEditorColor(
+        theme, color, ink ? 'Color del texto' : 'Color del fondo');
+    if (!mounted || chosen == null) return;
+    setState(() {
+      if (ink) {
+        _customTextColorHex = chosen.toARGB32();
+      } else {
+        _customBgColorHex = chosen.toARGB32();
+      }
+    });
+  }
+
+  Future<Color?> _showEditorColor(
+      RochyThemeData theme, Color initial, String title) {
+    var color = initial;
+    return showDialog<Color>(
         context: context,
         builder: (context) {
           return StatefulBuilder(
               builder: (context, refresh) => AlertDialog(
-                    title: Text(ink ? 'Color del texto' : 'Color del fondo'),
+                    title: Text(title),
                     scrollable: true,
                     content: SizedBox(
                         width: 360,
@@ -4047,14 +4515,6 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                     ],
                   ));
         });
-    if (!mounted || chosen == null) return;
-    setState(() {
-      if (ink) {
-        _customTextColorHex = chosen.toARGB32();
-      } else {
-        _customBgColorHex = chosen.toARGB32();
-      }
-    });
   }
 
   void _resetAppearance() {
@@ -4198,6 +4658,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             max: 1.25,
             divisions: 8,
             label: '${(_titleScale * 100).round()} %',
+            onChangeStart: (_) => _beginDraftGesture(),
+            onChangeEnd: (_) => _endDraftGesture(),
             onChanged: (value) => setState(() => _titleScale = value)),
       ],
       if (_designPage == 2) ...[
@@ -4217,6 +4679,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           max: 20,
           divisions: 19,
           label: 'Altura $_rowSpan',
+          onChangeStart: (_) => _beginDraftGesture(),
+          onChangeEnd: (_) => _endDraftGesture(),
           onChanged: (value) => setState(() {
             _manualSize = true;
             _rowSpan = value.round();
@@ -4251,6 +4715,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             max: 36,
             divisions: 36,
             label: '${_borderRadius.round()} px',
+            onChangeStart: (_) => _beginDraftGesture(),
+            onChangeEnd: (_) => _endDraftGesture(),
             onChanged: (value) => setState(() => _borderRadius = value)),
         _sectionLabel('Acabado de la tarjeta', theme),
         Wrap(spacing: 8, runSpacing: 4, children: [
@@ -4569,23 +5035,33 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   }
 
   Future<void> _importAudioFile() async {
+    if (_audioBusy || _isRecordingAudio) return;
     HapticFeedback.selectionClick();
-    final service = ref.read(mediaAndAuthServiceProvider);
-    if (_isRecordingAudio) {
-      await service.stopVoiceRecording();
+    setState(() => _audioBusy = true);
+    try {
+      final path = await _audioRecordingService.pickAndPersistAudio();
+      if (mounted && path != null && path.isNotEmpty) {
+        setState(() => _addAudio(path, recorded: false));
+      }
+    } finally {
+      if (mounted) setState(() => _audioBusy = false);
     }
-    final path = await service.pickAndPersistAudio();
-    if (path == null || !mounted) return;
-    setState(() {
-      _isRecordingAudio = false;
-      _localAudioPath = path;
-    });
   }
 
   Widget _voiceRecorderTile(RochyThemeData theme) {
+    final tracks = _isAudioPlaylist
+        ? List<RochyAudioTrack>.of(_audioTracks)
+        : [
+            if (_localAudioPath.isNotEmpty)
+              RochyAudioTrack(
+                id: 'voice_note',
+                title: 'Nota de voz',
+                source: _localAudioPath,
+              ),
+          ];
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: theme.ivorySurface,
         borderRadius: BorderRadius.circular(18),
@@ -4595,122 +5071,97 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
+        children: [
           Row(
-            children: <Widget>[
+            children: [
               Icon(
-                _isRecordingAudio
-                    ? Icons.graphic_eq_rounded
-                    : Icons.mic_rounded,
-                color: _isRecordingAudio ? theme.terracotta : theme.brandAccent,
-              ),
-              const SizedBox(width: 10),
+                  _isRecordingAudio
+                      ? Icons.fiber_manual_record
+                      : Icons.mic_outlined,
+                  color:
+                      _isRecordingAudio ? theme.terracotta : theme.brandAccent),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   _isRecordingAudio
-                      ? 'Grabando nota de voz…'
-                      : _localAudioPath.isNotEmpty
-                          ? 'Audio listo para sonar'
-                          : 'Graba o importa un audio (MP3, M4A, WAV, OGG…)',
-                  softWrap: true,
+                      ? '${_recordingPaused ? 'Grabación en pausa' : 'Grabando'} · ${formatAudioTime(_recordingElapsed.elapsed)}'
+                      : _isAudioPlaylist
+                          ? 'Lista de audios · ${tracks.length}'
+                          : 'Nota de voz',
                   style:
-                      RochyTypography.metadata(theme.inkPrimary, fontSize: 12),
+                      RochyTypography.sansTitle(theme.inkPrimary, fontSize: 13),
                 ),
               ),
-              if (_localAudioPath.isNotEmpty && !_isRecordingAudio)
-                IconButton(
-                  tooltip: 'Quitar audio',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () {
-                    HapticFeedback.selectionClick();
-                    setState(() => _localAudioPath = '');
-                  },
-                  icon: Icon(
-                    Icons.close_rounded,
-                    size: 18,
-                    color: theme.inkSecondary,
-                  ),
-                ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 8,
-            runSpacing: 8,
-            children: <Widget>[
-              GestureDetector(
-                onTap: _toggleVoiceRecord,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: _isRecordingAudio
-                        ? theme.terracotta
-                        : theme.brandAccent.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(
-                        _isRecordingAudio
-                            ? Icons.stop_rounded
-                            : Icons.mic_rounded,
-                        size: 15,
-                        color: _isRecordingAudio
-                            ? const Color(0xFFFAF7F2)
-                            : theme.brandAccent,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        _isRecordingAudio ? 'Detener' : 'Grabar',
-                        style: RochyTypography.metadata(
-                          _isRecordingAudio
-                              ? const Color(0xFFFAF7F2)
-                              : theme.brandAccent,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+            runSpacing: 6,
+            children: [
+              FilledButton.icon(
+                onPressed: _audioBusy ? null : _toggleVoiceRecord,
+                icon: Icon(
+                    _isRecordingAudio ? Icons.stop_rounded : Icons.mic_rounded),
+                label: Text(_isRecordingAudio
+                    ? 'Detener'
+                    : tracks.isEmpty
+                        ? 'Grabar'
+                        : _isAudioPlaylist
+                            ? 'Grabar otro audio'
+                            : 'Regrabar'),
               ),
-              GestureDetector(
-                onTap: _importAudioFile,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: theme.sage.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: theme.sage.withValues(alpha: 0.35),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(
-                        Icons.audio_file_rounded,
-                        size: 15,
-                        color: theme.sage,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        'Importar archivo',
-                        style: RochyTypography.metadata(
-                          theme.sage,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
+              if (!_isRecordingAudio)
+                OutlinedButton.icon(
+                  onPressed: _audioBusy ? null : _importAudioFile,
+                  icon: const Icon(Icons.audio_file_outlined),
+                  label: const Text('Importar archivo'),
                 ),
-              ),
+              if (_isRecordingAudio)
+                OutlinedButton.icon(
+                  onPressed: _audioBusy ? null : _toggleRecordingPause,
+                  icon: Icon(_recordingPaused ? Icons.play_arrow : Icons.pause),
+                  label: Text(_recordingPaused
+                      ? 'Reanudar grabación'
+                      : 'Pausar grabación'),
+                ),
             ],
           ),
+          if (_audioBusy) ...[
+            const SizedBox(height: 8),
+            const LinearProgressIndicator(),
+          ],
+          if (tracks.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            AudioPlaylistPlayer(
+              tracks: tracks,
+              theme: theme,
+              enabled: !_isRecordingAudio && !_audioBusy,
+              onRename: _isAudioPlaylist ? _renameTrack : null,
+              onMove: _isAudioPlaylist
+                  ? (from, to) => setState(() =>
+                      _audioTracks.insert(to, _audioTracks.removeAt(from)))
+                  : null,
+              onRemove: _isAudioPlaylist
+                  ? (index) => setState(() => _audioTracks.removeAt(index))
+                  : null,
+            ),
+            if (!_isRecordingAudio &&
+                !_audioBusy &&
+                _isAudioPlaylist &&
+                tracks.length > 1)
+              _editorialSwitchTile(
+                title: 'Pasar al siguiente automáticamente',
+                value: _autoAdvanceAudio,
+                theme: theme,
+                onChanged: (value) => setState(() => _autoAdvanceAudio = value),
+              ),
+            if (!_isAudioPlaylist && !_isRecordingAudio && !_audioBusy)
+              TextButton(
+                onPressed: () => setState(() => _localAudioPath = ''),
+                child: const Text('Quitar audio'),
+              ),
+          ],
         ],
       ),
     );
@@ -4837,15 +5288,20 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               borderRadius: BorderRadius.circular(22),
               border: Border.all(color: theme.borderTint),
             ),
-            child: RochyColorPickerBox(
-              color: activeColor,
-              theme: theme,
-              squareHeight: 190,
-              onColorChanged: (c) {
-                setState(() {
-                  _paletteHexes[safeIdx] = c.toARGB32();
-                });
-              },
+            child: Listener(
+              onPointerDown: (_) => _beginDraftGesture(),
+              onPointerUp: (_) => _endDraftGesture(),
+              onPointerCancel: (_) => _endDraftGesture(),
+              child: RochyColorPickerBox(
+                color: activeColor,
+                theme: theme,
+                squareHeight: 190,
+                onColorChanged: (c) {
+                  setState(() {
+                    _paletteHexes[safeIdx] = c.toARGB32();
+                  });
+                },
+              ),
             ),
           ),
         ],
@@ -5049,12 +5505,17 @@ class _WarmChoicePill extends StatelessWidget {
               ),
               const SizedBox(width: 6),
             ],
-            Text(
-              label,
-              style: RochyTypography.metadata(
-                selected ? const Color(0xFFFAF7F2) : theme.inkPrimary,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+            Flexible(
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: RochyTypography.metadata(
+                  selected ? const Color(0xFFFAF7F2) : theme.inkPrimary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],

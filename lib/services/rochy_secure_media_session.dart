@@ -48,9 +48,11 @@ class RochySecureMediaSession {
         'webm' => 'video/webm',
         'mp3' => 'audio/mpeg',
         'm4a' || 'aac' => 'audio/mp4',
-        'ogg' => 'audio/ogg',
+        'ogg' || 'opus' => 'audio/ogg',
         'wav' => 'audio/wav',
         'flac' => 'audio/flac',
+        'aif' || 'aiff' => 'audio/aiff',
+        '3gp' => 'audio/3gpp',
         _ => 'application/octet-stream',
       };
 

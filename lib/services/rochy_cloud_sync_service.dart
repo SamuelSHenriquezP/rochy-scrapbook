@@ -1207,6 +1207,17 @@ class RochyCloudSyncService {
     );
   }
 
+  Future<List<RochyAudioTrack>> _rewriteAudioTracks(
+    List<RochyAudioTrack> tracks,
+    Future<String> Function(String) rewrite,
+  ) async =>
+      [
+        for (final track in tracks)
+          track.source.isEmpty
+              ? track
+              : track.copyWith(source: await rewrite(track.source)),
+      ];
+
   Future<BentoPayload> _rewritePayloadMediaAsync(
     BentoPayload payload,
     Future<String> Function(String raw) rewrite,
@@ -1222,10 +1233,16 @@ class RochyCloudSyncService {
       case final FlipDetailPayload p:
         return p.copyWith(localAudioPath: await rewrite(p.localAudioPath));
       case final AudioNotePayload p:
+        final tracks = await _rewriteAudioTracks(p.tracks, rewrite);
         return p.copyWith(
           coverImageUrl: await rewrite(p.coverImageUrl),
-          localAudioPath: await rewrite(p.localAudioPath),
+          localAudioPath: tracks.isEmpty
+              ? await rewrite(p.localAudioPath)
+              : tracks.first.source,
+          tracks: tracks,
         );
+      case final MusicPlaylistPayload p:
+        return p.copyWithTracks(await _rewriteAudioTracks(p.tracks, rewrite));
       case final LocationPinPayload p:
         return p.copyWith(imageUrl: await rewrite(p.imageUrl));
       case final PhotoStripPayload p:

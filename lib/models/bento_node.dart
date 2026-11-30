@@ -10,6 +10,7 @@ enum BentoNodeType {
   flipDetail,
   quote,
   audioNote,
+  musicPlaylist,
   checkList,
   locationPin,
   countdown,
@@ -43,7 +44,8 @@ enum BentoNodeType {
         BentoNodeType.videoMemory => 'Video en Vivo',
         BentoNodeType.flipDetail => 'Ritual 3D (Doble Cara)',
         BentoNodeType.quote => 'Cita o Texto Libre',
-        BentoNodeType.audioNote => 'Canción o Audio',
+        BentoNodeType.audioNote => 'Grabaciones y audios',
+        BentoNodeType.musicPlaylist => 'Playlist de canciones',
         BentoNodeType.checkList => 'Lista Íntima',
         BentoNodeType.locationPin => 'Lugar o Polaroid',
         BentoNodeType.countdown => 'Fecha Especial',
@@ -81,7 +83,9 @@ enum BentoNodeType {
           'Tarjeta giratoria 3D con nota de voz atrás',
         BentoNodeType.quote =>
           'Frase con comillas o texto completo hablando de ella',
-        BentoNodeType.audioNote => 'Canción o grabación real con onda animada',
+        BentoNodeType.audioNote => 'Graba, importa y organiza varios audios',
+        BentoNodeType.musicPlaylist =>
+          'Canciones favoritas con artista y enlace',
         BentoNodeType.checkList => 'Detalles cotidianos que amas recordar',
         BentoNodeType.locationPin =>
           'Píldora de 5 estrellas o Polaroid inclinada',
@@ -522,6 +526,7 @@ class BentoNode {
         final FlipDetailPayload p => p.title,
         final QuotePayload p => 'Cita · "${p.quoteText}"',
         final AudioNotePayload p => p.title,
+        final MusicPlaylistPayload p => p.title,
         final CheckListPayload p => p.title,
         final LocationPinPayload p => p.placeName,
         final CountdownPayload p => p.title,
@@ -775,6 +780,7 @@ sealed class BentoPayload {
       BentoNodeType.flipDetail => FlipDetailPayload.fromJson(json),
       BentoNodeType.quote => QuotePayload.fromJson(json),
       BentoNodeType.audioNote => AudioNotePayload.fromJson(json),
+      BentoNodeType.musicPlaylist => MusicPlaylistPayload.fromJson(json),
       BentoNodeType.checkList => CheckListPayload.fromJson(json),
       BentoNodeType.locationPin => LocationPinPayload.fromJson(json),
       BentoNodeType.countdown => CountdownPayload.fromJson(json),
@@ -1082,6 +1088,117 @@ class QuotePayload extends BentoPayload {
 }
 
 @immutable
+class RochyAudioTrack {
+  const RochyAudioTrack({
+    required this.id,
+    required this.title,
+    required this.source,
+    this.durationSeconds = 0,
+    this.artist = '',
+    this.link = '',
+    this.note = '',
+  });
+
+  final String id;
+  final String title;
+  final String source;
+  final int durationSeconds;
+  final String artist;
+  final String link;
+  final String note;
+
+  Uri? get externalLink {
+    final uri = Uri.tryParse(link.trim());
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      return null;
+    }
+    return uri;
+  }
+
+  RochyAudioTrack copyWith({String? title, String? source}) => RochyAudioTrack(
+        id: id,
+        title: title ?? this.title,
+        source: source ?? this.source,
+        durationSeconds: durationSeconds,
+        artist: artist,
+        link: link,
+        note: note,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'source': source,
+        'durationSeconds': durationSeconds,
+        if (artist.isNotEmpty) 'artist': artist,
+        if (link.isNotEmpty) 'link': link,
+        if (note.isNotEmpty) 'note': note,
+      };
+
+  factory RochyAudioTrack.fromJson(Map<String, dynamic> json) =>
+      RochyAudioTrack(
+        id: json['id'] as String,
+        title: json['title'] as String? ?? '',
+        source: json['source'] as String? ?? '',
+        durationSeconds: (json['durationSeconds'] as num?)?.toInt() ?? 0,
+        artist: json['artist'] as String? ?? '',
+        link: json['link'] as String? ?? '',
+        note: json['note'] as String? ?? '',
+      );
+}
+
+@immutable
+class MusicPlaylistPayload extends BentoPayload {
+  const MusicPlaylistPayload({
+    required this.title,
+    this.subtitle = '',
+    this.tracks = const [],
+    this.playContinuously = true,
+  });
+
+  final String title;
+  final String subtitle;
+  final List<RochyAudioTrack> tracks;
+  final bool playContinuously;
+
+  MusicPlaylistPayload copyWithTracks(List<RochyAudioTrack> tracks) =>
+      MusicPlaylistPayload(
+        title: title,
+        subtitle: subtitle,
+        tracks: tracks,
+        playContinuously: playContinuously,
+      );
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        'subtitle': subtitle,
+        // Earlier versions display unknown modules as a text card.
+        'quoteText': title.isEmpty ? 'Playlist de canciones' : title,
+        'contextLabel': subtitle,
+        'tracks': tracks.map((track) => track.toJson()).toList(),
+        if (!playContinuously) 'playContinuously': false,
+      };
+
+  factory MusicPlaylistPayload.fromJson(Map<String, dynamic> json) =>
+      MusicPlaylistPayload(
+        title: json['title'] as String? ?? '',
+        subtitle: json['subtitle'] as String? ?? '',
+        tracks: _readAudioTracks(json['tracks']),
+        playContinuously: json['playContinuously'] != false,
+      );
+}
+
+List<RochyAudioTrack> _readAudioTracks(Object? value) => (value as List? ??
+        const [])
+    .whereType<Map<Object?, Object?>>()
+    .map((track) => RochyAudioTrack.fromJson(Map<String, dynamic>.from(track)))
+    .toList();
+
+@immutable
 class AudioNotePayload extends BentoPayload {
   const AudioNotePayload({
     required this.title,
@@ -1091,6 +1208,8 @@ class AudioNotePayload extends BentoPayload {
     required this.waveformSamples,
     this.recordedAtLabel = '',
     this.localAudioPath = '',
+    this.tracks = const [],
+    this.playContinuously = true,
   });
 
   final String title;
@@ -1100,6 +1219,20 @@ class AudioNotePayload extends BentoPayload {
   final List<double> waveformSamples;
   final String recordedAtLabel;
   final String localAudioPath;
+  final List<RochyAudioTrack> tracks;
+  final bool playContinuously;
+
+  List<RochyAudioTrack> get effectiveTracks =>
+      tracks.isNotEmpty || localAudioPath.isEmpty
+          ? tracks
+          : [
+              RochyAudioTrack(
+                id: 'legacy_audio',
+                title: title,
+                source: localAudioPath,
+                durationSeconds: durationSeconds,
+              ),
+            ];
 
   AudioNotePayload copyWith({
     String? title,
@@ -1109,6 +1242,8 @@ class AudioNotePayload extends BentoPayload {
     List<double>? waveformSamples,
     String? recordedAtLabel,
     String? localAudioPath,
+    List<RochyAudioTrack>? tracks,
+    bool? playContinuously,
   }) {
     return AudioNotePayload(
       title: title ?? this.title,
@@ -1118,6 +1253,8 @@ class AudioNotePayload extends BentoPayload {
       waveformSamples: waveformSamples ?? this.waveformSamples,
       recordedAtLabel: recordedAtLabel ?? this.recordedAtLabel,
       localAudioPath: localAudioPath ?? this.localAudioPath,
+      tracks: tracks ?? this.tracks,
+      playContinuously: playContinuously ?? this.playContinuously,
     );
   }
 
@@ -1129,7 +1266,10 @@ class AudioNotePayload extends BentoPayload {
         'durationSeconds': durationSeconds,
         'waveformSamples': waveformSamples,
         'recordedAtLabel': recordedAtLabel,
-        'localAudioPath': localAudioPath,
+        'localAudioPath': tracks.isEmpty ? localAudioPath : tracks.first.source,
+        if (tracks.isNotEmpty)
+          'tracks': tracks.map((track) => track.toJson()).toList(),
+        if (!playContinuously) 'playContinuously': false,
       };
 
   factory AudioNotePayload.fromJson(Map<String, dynamic> json) {
@@ -1144,6 +1284,8 @@ class AudioNotePayload extends BentoPayload {
           .toList(),
       recordedAtLabel: json['recordedAtLabel'] as String? ?? '',
       localAudioPath: json['localAudioPath'] as String? ?? '',
+      tracks: _readAudioTracks(json['tracks']),
+      playContinuously: json['playContinuously'] != false,
     );
   }
 }
@@ -1644,6 +1786,9 @@ class PhotoStripPayload extends BentoPayload {
     this.layoutMode = 'collage',
     this.collageColumns = 0,
     this.collageRows = const [],
+    this.photoGap = 4,
+    this.photoMargin = 0,
+    this.photoBackgroundHex,
     this.frames = const [],
     this.photoCaptions = const [],
   });
@@ -1654,6 +1799,9 @@ class PhotoStripPayload extends BentoPayload {
   final String layoutMode;
   final int collageColumns;
   final List<int> collageRows;
+  final int photoGap;
+  final int photoMargin;
+  final int? photoBackgroundHex;
   final List<PhotoStripFrame> frames;
   final List<String> photoCaptions;
 
@@ -1702,6 +1850,10 @@ class PhotoStripPayload extends BentoPayload {
     String? layoutMode,
     int? collageColumns,
     List<int>? collageRows,
+    int? photoGap,
+    int? photoMargin,
+    int? photoBackgroundHex,
+    bool clearPhotoBackground = false,
     List<PhotoStripFrame>? frames,
     List<String>? photoCaptions,
   }) {
@@ -1712,6 +1864,11 @@ class PhotoStripPayload extends BentoPayload {
       layoutMode: layoutMode ?? this.layoutMode,
       collageColumns: collageColumns ?? this.collageColumns,
       collageRows: collageRows ?? this.collageRows,
+      photoGap: photoGap ?? this.photoGap,
+      photoMargin: photoMargin ?? this.photoMargin,
+      photoBackgroundHex: clearPhotoBackground
+          ? null
+          : photoBackgroundHex ?? this.photoBackgroundHex,
       frames: frames ?? this.frames,
       photoCaptions: photoCaptions ?? this.photoCaptions,
     );
@@ -1726,6 +1883,10 @@ class PhotoStripPayload extends BentoPayload {
         if (collageColumns >= 2 && collageColumns <= 4)
           'collageColumns': collageColumns,
         if (collageRows.isNotEmpty) 'collageRows': collageRows,
+        if (photoGap != 4) 'photoGap': photoGap,
+        if (photoMargin != 0) 'photoMargin': photoMargin,
+        if (photoBackgroundHex != null)
+          'photoBackgroundHex': photoBackgroundHex,
         if (frames.isNotEmpty)
           'frames': frames.map((frame) => frame.toJson()).toList(),
         if (photoCaptions.any((caption) => caption.isNotEmpty))
@@ -1747,6 +1908,9 @@ class PhotoStripPayload extends BentoPayload {
           .where((size) => size >= 1 && size <= 4)
           .take(maxPhotos)
           .toList(),
+      photoGap: (json['photoGap'] as int? ?? 4).clamp(0, 20),
+      photoMargin: (json['photoMargin'] as int? ?? 0).clamp(0, 20),
+      photoBackgroundHex: json['photoBackgroundHex'] as int?,
       photoCaptions: (json['photoCaptions'] as List? ?? const [])
           .take(maxPhotos)
           .map((value) => value is String ? value : '')

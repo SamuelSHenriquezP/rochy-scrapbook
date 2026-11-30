@@ -208,6 +208,10 @@ Future<BentoNodeType?> showModulePickerSheet(
         icon: Icons.graphic_eq_rounded,
         accent: theme.brandAccent,
       ),
+    BentoNodeType.musicPlaylist => (
+        icon: Icons.queue_music_rounded,
+        accent: theme.sage,
+      ),
     BentoNodeType.checkList => (
         icon: Icons.checklist_rounded,
         accent: theme.charcoal,

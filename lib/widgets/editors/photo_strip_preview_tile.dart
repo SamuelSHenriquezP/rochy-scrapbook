@@ -14,6 +14,8 @@ class PhotoStripPreviewTile extends StatefulWidget {
     required this.onSelect,
     required this.onFrameChanged,
     this.onMove,
+    this.onFrameStart,
+    this.onFrameEnd,
   });
 
   final int index;
@@ -24,6 +26,8 @@ class PhotoStripPreviewTile extends StatefulWidget {
   final VoidCallback onSelect;
   final ValueChanged<PhotoStripFrame> onFrameChanged;
   final ReorderCallback? onMove;
+  final VoidCallback? onFrameStart;
+  final VoidCallback? onFrameEnd;
 
   @override
   State<PhotoStripPreviewTile> createState() => _PhotoStripPreviewTileState();
@@ -66,6 +70,7 @@ class _PhotoStripPreviewTileState extends State<PhotoStripPreviewTile> {
                         ? (details) {
                             _previousFocalPoint = details.localFocalPoint;
                             _initialZoom = widget.frame.zoom;
+                            widget.onFrameStart?.call();
                           }
                         : null,
                     onScaleUpdate: widget.selected
@@ -86,6 +91,9 @@ class _PhotoStripPreviewTileState extends State<PhotoStripPreviewTile> {
                                   (_initialZoom * details.scale).clamp(.5, 3.0),
                             ));
                           }
+                        : null,
+                    onScaleEnd: widget.selected
+                        ? (_) => widget.onFrameEnd?.call()
                         : null,
                     child: widget.photo,
                   ),

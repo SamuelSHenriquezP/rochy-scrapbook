@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/bento_node.dart';
 import '../../providers/bento_canvas_provider.dart';
 import '../../theme/rochy_theme.dart';
+import '../audio_playlist_player.dart';
 import '../editorial_image.dart';
 import '../waveform_painter.dart';
 import 'bento_card_shell.dart';
@@ -61,11 +62,26 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
 
   void _togglePlayback() {
     HapticFeedback.lightImpact();
+    if (widget.payload.effectiveTracks.isNotEmpty) {
+      _openPlaylist();
+      return;
+    }
     ref.read(bentoCanvasProvider.notifier).toggleAudioPlayback(
           widget.node.id,
           durationSeconds: widget.payload.durationSeconds,
         );
   }
+
+  Future<void> _openPlaylist() => showAudioPlaylistSheet(
+        context,
+        title: widget.payload.title.isEmpty
+            ? 'Lista de audios'
+            : widget.payload.title,
+        subtitle: widget.payload.subtitle,
+        tracks: widget.payload.effectiveTracks,
+        autoAdvance: widget.payload.playContinuously,
+        theme: widget.theme,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -83,6 +99,11 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
     final bgColor = widget.theme.resolveNodeBackground(widget.node);
     final primaryInk = widget.theme.resolveNodePrimaryInk(widget.node);
     final secondaryInk = widget.theme.resolveNodeSecondaryInk(widget.node);
+    final trackCount = widget.payload.effectiveTracks.length;
+    final subtitle = [
+      if (widget.payload.subtitle.isNotEmpty) widget.payload.subtitle,
+      if (trackCount > 0) trackCount == 1 ? '1 audio' : '$trackCount audios',
+    ].join(' · ');
 
     return BentoCardShell(
       theme: widget.theme,
@@ -137,7 +158,7 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
                         ),
                       ),
                       Text(
-                        widget.payload.subtitle,
+                        subtitle,
                         maxLines: 2,
                         softWrap: true,
                         overflow: TextOverflow.ellipsis,
@@ -210,7 +231,7 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  widget.payload.subtitle,
+                  subtitle,
                   maxLines: 2,
                   softWrap: true,
                   overflow: TextOverflow.ellipsis,
@@ -349,7 +370,7 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
               ),
               const SizedBox(height: 3),
               Text(
-                widget.payload.subtitle,
+                subtitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: RochyTypography.metadata(
