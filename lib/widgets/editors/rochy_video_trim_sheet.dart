@@ -579,8 +579,9 @@ class _RochyVideoTrimBodyState extends ConsumerState<_RochyVideoTrimBody> {
                       }
                     },
                     onHorizontalDragUpdate: (details) {
-                      if (_dragMode == _TrimDragMode.none || trackW <= 0)
+                      if (_dragMode == _TrimDragMode.none || trackW <= 0) {
                         return;
+                      }
                       final deltaRatio =
                           (details.localPosition.dx - _dragInitDx) / trackW;
                       final deltaMs = (deltaRatio * _totalMs).round();
