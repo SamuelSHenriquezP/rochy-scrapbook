@@ -31,6 +31,21 @@ service firebase.storage {
       allow create, update: if canWrite() && validUpload();
       allow delete: if canWrite();
     }
+    match /secureCouples/{room}/notebooks/{book}/surprises/{author}/entries/{node}/media/{unlock}/{file} {
+      function bookData() {
+        return firestore.get(/databases/(default)/documents/secureCouples/$(room)/notebooks/$(book)).data;
+      }
+      function canSeal() {
+        return trusted() && profile() == author &&
+          (bookData().ownerProfileId == author || bookData().sharingMode == 'sharedEdit');
+      }
+      allow get: if trusted() && (profile() == author ||
+        (unlock.matches('[0-9]{1,14}') && request.time.toMillis() >= int(unlock) &&
+         bookData().sharingMode in ['sharedEdit', 'sharedViewOnly'] &&
+         !(node in bookData().deletedNodeIds)));
+      allow create, update: if canSeal() && validUpload();
+      allow delete: if canSeal();
+    }
     match /secureCouples/{room}/people/{person}/media/{file} {
       function available() {
         return trusted() && firestore.exists(/databases/(default)/documents/secureCouples/$(room)/people/$(person));

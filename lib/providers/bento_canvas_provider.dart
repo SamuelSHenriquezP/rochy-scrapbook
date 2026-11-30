@@ -13,6 +13,7 @@ import '../services/browser_snapshot_store.dart';
 import '../services/rochy_account_service.dart';
 import '../services/rochy_protected_media.dart';
 import '../services/rochy_cloud_sync_service.dart';
+import '../services/rochy_module_history.dart';
 import '../services/rochy_notification_service.dart';
 import '../theme/rochy_theme.dart';
 
@@ -1589,6 +1590,13 @@ class BentoCanvasNotifier extends Notifier<BentoCanvasState> {
   }
 
   void updateNode(BentoNode updated) {
+    if (state.isActiveNotebookReadOnly) return;
+    final previous =
+        state.nodes.where((node) => node.id == updated.id).firstOrNull;
+    if (previous == null || state.isHiddenSurpriseForViewer(previous)) return;
+    ref
+        .read(rochyModuleHistoryProvider)
+        .record(_historyKey(updated.id), previous);
     final stamped = updated.copyWith(updatedAt: DateTime.now());
     _replaceActiveNotebook(
       (b) => b.copyWith(
@@ -1597,6 +1605,26 @@ class BentoCanvasNotifier extends Notifier<BentoCanvasState> {
             .toList(growable: false),
       ),
     );
+  }
+
+  String _historyKey([String? nodeId]) =>
+      'rochy_history:${state.viewerAuthor}:${state.activeNotebookId}:${nodeId ?? "trash"}';
+
+  Future<List<BentoNode>> moduleHistory([String? nodeId]) async {
+    if (state.isActiveNotebookReadOnly) return [];
+    return ref.read(rochyModuleHistoryProvider).items(_historyKey(nodeId));
+  }
+
+  void recoverFromTrash(BentoNode node) {
+    if (state.isActiveNotebookReadOnly) return;
+    final now = DateTime.now();
+    // A deletion may already be synced, so restore as a fresh module.
+    addNode(node.copyWith(
+      id: 'node_recovered_${now.microsecondsSinceEpoch}',
+      authorId: state.viewerAuthor,
+      updatedAt: now,
+    ));
+    ref.read(rochyModuleHistoryProvider).remove(_historyKey(), node.id);
   }
 
   /// Elimina un módulo y devuelve (nodo, índice) para permitir Deshacer.
@@ -1608,6 +1636,8 @@ class BentoCanvasNotifier extends Notifier<BentoCanvasState> {
     final index = state.nodes.indexWhere((n) => n.id == nodeId);
     if (index == -1) return null;
     final removed = state.nodes[index];
+    if (state.isHiddenSurpriseForViewer(removed)) return null;
+    ref.read(rochyModuleHistoryProvider).record(_historyKey(), removed);
 
     final nextNodes = state.nodes
         .where((n) => n.id != nodeId)
@@ -1638,6 +1668,7 @@ class BentoCanvasNotifier extends Notifier<BentoCanvasState> {
 
   void restoreDeletedNode(BentoNode node, int index) {
     if (state.isActiveNotebookReadOnly) return;
+    ref.read(rochyModuleHistoryProvider).remove(_historyKey(), node.id);
     final nextDeleted = Set<String>.of(state.deletedNodeIds)..remove(node.id);
     state = state.copyWith(deletedNodeIds: nextDeleted);
     final mutable = List<BentoNode>.of(state.nodes);

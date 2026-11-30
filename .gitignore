@@ -63,3 +63,4 @@ key.properties
 /.firebase/
 /security_tests/.generated/
 /security_tests/node_modules/
+/functions/node_modules/

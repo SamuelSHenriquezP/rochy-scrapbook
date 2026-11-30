@@ -70,5 +70,43 @@ async function check(name,fn){await fn();passed++;console.log('PASS '+name);}
  await check('Owner rotates code atomically',async()=>{const db=sam.firestore(),batch=db.batch();batch.set(db.doc('recoveryKeys/'+replacement),{profiles:['samuel']});batch.set(db.doc('profileAccess/samuel'),{code:replacement,updatedAt:new Date()});batch.delete(db.doc('recoveryKeys/'+recovery));await assertSucceeds(batch.commit());});
  await check('Old code no longer links devices',()=>assertFails(outsider.firestore().doc('profileDevices/unknown-device').set({profileId:'samuel',invitationId:recovery})));
  await check('Replacement code recovers profile',()=>assertSucceeds(outsider.firestore().doc('profileDevices/unknown-device').set({profileId:'samuel',invitationId:replacement})));
+ const newDevice = env.authenticatedContext('after-personal-code').firestore();
+ await env.withSecurityRulesDisabled(async ctx => {
+  await ctx.firestore().doc('profileAccess/samuel').set({salt:'test-salt',hash:'test-hash',updatedAt:new Date()});
+ });
+ await check('Custom-code hash cannot be read by a client',()=>assertFails(sam.firestore().doc('profileAccess/samuel').get()));
+ await check('Custom-code hash cannot be replaced by a client',()=>assertFails(sam.firestore().doc('profileAccess/samuel').set({code:replacement,updatedAt:new Date()})));
+ await check('Legacy code cannot link a custom-code profile',()=>assertFails(newDevice.doc('profileDevices/after-personal-code').set({profileId:'samuel',invitationId:replacement})));
+
+ const surprisePath=sharedPath+'/surprises/samuel/entries/surprise';
+ const future=new Date(Date.now()+3600000), past=new Date(Date.now()-3600000);
+ const surprise=unlockAt=>({node:{id:'surprise',authorId:'samuel',isSurprise:true,payload:{text:'private'}},unlockAt});
+ const futureMedia=surprisePath+'/media/'+future.valueOf()+'/photo.png';
+ const pastMedia=surprisePath+'/media/'+past.valueOf()+'/photo.png';
+ const noDateMedia=surprisePath+'/media/never/photo.png';
+ const put=(ctx,path)=>ctx.storage().ref(path).put(new Uint8Array([1,2,3]),{contentType:'image/png'});
+ await check('Author can seal a surprise',()=>assertSucceeds(sam.firestore().doc(surprisePath).set(surprise(future))));
+ await check('Partner cannot read a sealed surprise early',()=>assertFails(rochy.firestore().doc(surprisePath).get()));
+ await check('Author reads a sealed surprise early',()=>assertSucceeds(sam.firestore().doc(surprisePath).get()));
+ await check('Partner cannot move the reveal date',()=>assertFails(rochy.firestore().doc(surprisePath).update({unlockAt:past})));
+ await check('Author can upload sealed media',()=>assertSucceeds(put(sam,futureMedia)));
+ await check('Partner cannot read sealed media early',()=>assertFails(rochy.storage().ref(futureMedia).getMetadata()));
+ await check('Author reads sealed media early',()=>assertSucceeds(sam.storage().ref(futureMedia).getMetadata()));
+ await check('Partner reads surprise after the server deadline',async()=>{
+  await assertSucceeds(sam.firestore().doc(surprisePath).set(surprise(past)));
+  await assertSucceeds(rochy.firestore().doc(surprisePath).get());
+  await assertSucceeds(put(sam,pastMedia));
+  await assertSucceeds(rochy.storage().ref(pastMedia).getMetadata());
+ });
+ await check('Undated surprise stays sealed',async()=>{
+  await assertSucceeds(sam.firestore().doc(surprisePath).set(surprise(null)));
+  await assertSucceeds(put(sam,noDateMedia));
+  await assertFails(rochy.firestore().doc(surprisePath).get());
+  await assertFails(rochy.storage().ref(noDateMedia).getMetadata());
+ });
+ await check('Deleting the shared notebook blocks released surprise media',async()=>{
+  await assertSucceeds(sam.firestore().doc(sharedPath).delete());
+  await assertFails(rochy.storage().ref(pastMedia).getMetadata());
+ });
  console.log('SECURITY TESTS PASSED: '+passed);
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{if(env)await env.cleanup();});

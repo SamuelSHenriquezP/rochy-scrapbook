@@ -15,6 +15,7 @@ import '../rochy_color_picker.dart';
 import '../rochy_sketch_pad.dart';
 import '../staggered_bento_grid.dart';
 import 'keepsake_entries_editor.dart';
+import 'module_history_dialog.dart';
 import 'rochy_photo_crop_sheet.dart';
 import 'rochy_video_trim_sheet.dart';
 
@@ -28,7 +29,12 @@ Future<void> showNodeEditorSheet(
   PickedMapLocation? initialLocation,
 }) async {
   final theme = ref.read(activeRochyThemeProvider);
-  if (ref.read(bentoCanvasProvider).isActiveNotebookReadOnly) return;
+  final canvas = ref.read(bentoCanvasProvider);
+  if (canvas.isActiveNotebookReadOnly ||
+      (existingNode != null &&
+          canvas.isHiddenSurpriseForViewer(existingNode))) {
+    return;
+  }
   final messenger = ScaffoldMessenger.maybeOf(context);
 
   await showModalBottomSheet<void>(
@@ -48,6 +54,22 @@ Future<void> showNodeEditorSheet(
             initialLocation: initialLocation,
             theme: theme,
             scrollController: scrollController,
+            onHistory: existingNode == null
+                ? null
+                : () async {
+                    final notifier = ref.read(bentoCanvasProvider.notifier);
+                    final restored = await showModuleHistory(
+                        sheetContext, notifier,
+                        module: existingNode);
+                    if (restored == null ||
+                        !sheetContext.mounted ||
+                        ref.read(bentoCanvasProvider).activeNotebookId !=
+                            canvas.activeNotebookId) {
+                      return;
+                    }
+                    notifier.updateNode(restored);
+                    Navigator.of(sheetContext).pop();
+                  },
             onSave: (node) {
               final notifier = ref.read(bentoCanvasProvider.notifier);
               if (existingNode == null) {
@@ -99,6 +121,7 @@ class _NodeEditorSheetBody extends ConsumerStatefulWidget {
     required this.scrollController,
     required this.onSave,
     this.onDelete,
+    this.onHistory,
   });
 
   final BentoNodeType type;
@@ -108,6 +131,7 @@ class _NodeEditorSheetBody extends ConsumerStatefulWidget {
   final ScrollController scrollController;
   final ValueChanged<BentoNode> onSave;
   final VoidCallback? onDelete;
+  final VoidCallback? onHistory;
 
   @override
   ConsumerState<_NodeEditorSheetBody> createState() =>
@@ -1636,6 +1660,12 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                         .copyWith(fontSize: 21),
                   ),
                 ),
+                if (widget.onHistory != null)
+                  IconButton(
+                    tooltip: 'Historial del módulo',
+                    onPressed: widget.onHistory,
+                    icon: const Icon(Icons.history_rounded),
+                  ),
                 if (widget.onDelete != null)
                   IconButton(
                     tooltip: 'Eliminar',

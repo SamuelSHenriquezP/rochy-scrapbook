@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,7 +10,9 @@ import '../../services/rochy_cloud_sync_service.dart';
 import '../../services/rochy_google_drive_service.dart';
 import '../../services/rochy_account_service.dart';
 import '../../services/rochy_secure_api.dart';
+import '../../services/rochy_protected_media.dart';
 import '../../theme/rochy_theme.dart';
+import 'module_history_dialog.dart';
 
 /// Hoja modal completa del Modo Pareja ("Solo Rochy y yo"):
 /// - Identifica quién está usando este teléfono (`Sam` o `Rochy`)
@@ -36,46 +39,234 @@ class _CoupleSyncSheetBody extends ConsumerStatefulWidget {
 }
 
 class _CoupleSyncSheetBodyState extends ConsumerState<_CoupleSyncSheetBody> {
+  bool _savingOffline = false;
+  double? _offlineProgress;
+  String? _offlineStatus;
+
+  Future<void> _openTrash() async {
+    final canvas = ref.read(bentoCanvasProvider);
+    final notifier = ref.read(bentoCanvasProvider.notifier);
+    final restore = await showModuleHistory(context, notifier);
+    if (!mounted ||
+        restore == null ||
+        ref.read(bentoCanvasProvider).activeNotebookId !=
+            canvas.activeNotebookId) {
+      return;
+    }
+    notifier.recoverFromTrash(restore);
+    _showSnack('Módulo restaurado en el cuaderno.');
+  }
+
+  Future<void> _prepareOffline() async {
+    final canvas = ref.read(bentoCanvasProvider);
+    final book = canvas.activeNotebook;
+    final sync = ref.read(rochyCloudSyncServiceProvider);
+    final media = ref.read(rochyProtectedMediaProvider);
+    setState(() {
+      _savingOffline = true;
+      _offlineProgress = null;
+      _offlineStatus = 'Buscando archivos de «${book.entity.name}»…';
+    });
+    try {
+      final sources = <String>{};
+      await sync.rewriteNotebookMedia(book, (source) async {
+        if (source.trim().isNotEmpty) sources.add(source);
+        return source;
+      });
+      final pending = sources
+          .where((source) =>
+              source.startsWith(RochyCloudSyncService.pendingMediaPrefix))
+          .length;
+      final external = sources.where((source) {
+        final scheme = Uri.tryParse(source)?.scheme;
+        return scheme == 'http' || scheme == 'https';
+      }).length;
+      await media.prepareOffline(sources, canvas.cloudConfig,
+          (completed, total, bytes, failed) {
+        if (!mounted) return;
+        final extra = [
+          if (pending > 0) '$pending por subir',
+          if (external > 0) '$external enlaces requieren conexión',
+        ].join(' · ');
+        setState(() {
+          _offlineProgress = total == 0 ? 1 : completed / total;
+          _offlineStatus = [
+            if (completed < total)
+              'Revisando $completed de $total archivos'
+            else if (failed > 0)
+              '${total - failed} de $total guardados · $failed por reintentar'
+            else if (total == 0)
+              'Este cuaderno no tiene archivos en Firebase para descargar'
+            else
+              '$total archivos listos sin conexión',
+            if (bytes > 0) '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+            if (extra.isNotEmpty) extra,
+          ].join(' · ');
+        });
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _offlineStatus =
+            'No se pudo preparar el cuaderno. Puedes reintentar.');
+      }
+    } finally {
+      if (mounted) setState(() => _savingOffline = false);
+    }
+  }
+
+  RochySecureApi get _accessApi {
+    final config = ref.read(bentoCanvasProvider).cloudConfig;
+    return RochySecureApi(
+        config.isConfigured ? config : const FirebaseCoupleConfig(),
+        ref.read(rochyAccountProvider));
+  }
+
   Future<void> _inviteDevice() async {
     try {
-      final api = RochySecureApi(ref.read(bentoCanvasProvider).cloudConfig,
-          ref.read(rochyAccountProvider));
-      final code = RochySecureApi.displayAccessCode(
-          await api.accessCode() ?? await api.changeAccessCode());
+      final api = _accessApi;
+      final personal = await api.hasPersonalCode();
+      final legacy = personal ? null : await api.accessCode();
       if (!mounted) return;
       final change = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Mi código de acceso'),
+          content: Text(personal
+              ? 'Tienes un código personal. Si lo olvidaste, elige uno nuevo desde este dispositivo.'
+              : legacy == null
+                  ? 'Elige un código para vincular otro dispositivo.'
+                  : 'Código actual: ${RochySecureApi.displayAccessCode(legacy)}'),
+          actions: [
+            if (legacy != null)
+              TextButton(
+                  onPressed: () => Clipboard.setData(ClipboardData(
+                      text: RochySecureApi.displayAccessCode(legacy))),
+                  child: const Text('Copiar')),
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cerrar')),
+            FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Cambiar código')),
+          ],
+        ),
+      );
+      if (!mounted || change != true) return;
+      await _choosePersonalCode(api);
+    } catch (e) {
+      if (mounted) _showSnack(e.toString());
+    }
+  }
+
+  Future<void> _choosePersonalCode(RochySecureApi api) async {
+    final form = GlobalKey<FormState>();
+    var code = '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Elegir mi código'),
+        scrollable: true,
+        content: Form(
+            key: form,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextFormField(
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(labelText: 'Nuevo código'),
+                  onChanged: (value) => code = value.trim(),
+                  validator: (_) => code.isEmpty ? 'Escribe un código' : null),
+              TextFormField(
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration:
+                      const InputDecoration(labelText: 'Repite el código'),
+                  validator: (value) => value?.trim() == code
+                      ? null
+                      : 'Los códigos no coinciden'),
+              const SizedBox(height: 12),
+              const Text(
+                  'Puedes usar letras, números o símbolos. Se distinguen mayúsculas y minúsculas.'),
+            ])),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () {
+                if (form.currentState?.validate() == true) {
+                  Navigator.pop(context, true);
+                }
+              },
+              child: const Text('Guardar')),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    await api.setPersonalCode(code);
+    if (mounted) _showSnack('Código personal actualizado.');
+  }
+
+  Future<void> _manageDevices() async {
+    try {
+      final api = _accessApi;
+      final devices = await api.linkedDevices();
+      if (!mounted) return;
+      final target = await showDialog<String>(
           context: context,
           builder: (context) => AlertDialog(
-                title: const Text('Mi código de acceso'),
-                content: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                          'Este código es permanente y abre tu perfil en otro dispositivo. Guárdalo para recuperar el acceso. Al cambiarlo, el anterior deja de vincular dispositivos; los ya vinculados siguen conectados.'),
-                      const SizedBox(height: 12),
-                      SelectableText(code),
-                    ]),
+                title: const Text('Dispositivos vinculados'),
+                scrollable: true,
+                content: Column(mainAxisSize: MainAxisSize.min, children: [
+                  for (final (index, device) in devices.indexed)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(device['current'] == true
+                          ? 'Este dispositivo'
+                          : 'Dispositivo ${index + 1}'),
+                      subtitle: Text(
+                          (device['linkedAt'] as String?)?.split('T').first ??
+                              ''),
+                      trailing: device['current'] == true
+                          ? null
+                          : IconButton(
+                              tooltip: 'Revocar acceso',
+                              icon: const Icon(Icons.link_off),
+                              onPressed: () => Navigator.pop(
+                                  context, device['id'] as String),
+                            ),
+                    ),
+                ]),
                 actions: [
                   TextButton(
-                      onPressed: () => Navigator.of(context).pop(true),
-                      child: const Text('Cambiar código')),
-                  TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
+                      onPressed: () => Navigator.pop(context),
                       child: const Text('Cerrar')),
-                  FilledButton(
-                      onPressed: () async {
-                        await Clipboard.setData(ClipboardData(text: code));
-                      },
-                      child: const Text('Copiar código')),
+                  if (devices.any((device) => device['current'] != true))
+                    TextButton(
+                        onPressed: () => Navigator.pop(context, '*'),
+                        child: const Text('Cerrar las demás sesiones')),
                 ],
               ));
-      if (change == true) {
-        await api.changeAccessCode();
-        if (mounted) {
-          await _inviteDevice();
-        }
-      }
+      if (!mounted || target == null) return;
+      final confirm = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+                title: const Text('Revocar acceso'),
+                content: const Text(
+                    'El acceso a la nube se cerrará. Las copias que ya se descargaron en ese equipo pueden seguir allí.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Cancelar')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Revocar')),
+                ],
+              ));
+      if (!mounted || confirm != true) return;
+      await api.revokeDevice(target);
+      if (mounted) _showSnack('Acceso revocado.');
     } catch (e) {
       if (mounted) _showSnack(e.toString());
     }
@@ -522,7 +713,7 @@ class _CoupleSyncSheetBodyState extends ConsumerState<_CoupleSyncSheetBody> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      'Tip Firebase Console: crea Firestore en modo test o permite la colección rochy_couples, y Storage en us-central1 / us-east1 para usar los 5 GB gratis de Blaze.',
+                      'Usa un proyecto Firebase con las reglas de acceso de Rochy instaladas.',
                       style: RochyTypography.metadata(
                         theme.inkSecondary,
                         fontSize: 10.5,
@@ -984,6 +1175,11 @@ class _CoupleSyncSheetBodyState extends ConsumerState<_CoupleSyncSheetBody> {
                 onPressed: _inviteDevice,
                 icon: const Icon(Icons.devices_rounded),
                 label: const Text('Mi código de acceso y recuperación')),
+            OutlinedButton.icon(
+                onPressed: _manageDevices,
+                icon: const Icon(Icons.devices_other),
+                label: const Text('Dispositivos vinculados')),
+
             const SizedBox(height: 12),
             // 1. Sala compartida y sincronización en vivo
             Container(
@@ -1140,7 +1336,11 @@ class _CoupleSyncSheetBodyState extends ConsumerState<_CoupleSyncSheetBody> {
                           child: Text(
                             canvas.isCloudSyncing
                                 ? 'Sincronizando…'
-                                : 'Al día · ${_formatTime(canvas.lastCloudSyncAt)}',
+                                : canvas.lastCloudSyncError != null
+                                    ? 'Sincronización pendiente'
+                                    : canvas.lastCloudSyncAt == null
+                                        ? 'Sin sincronizar todavía'
+                                        : 'Al día · ${_formatTime(canvas.lastCloudSyncAt)}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: RochyTypography.metadata(
@@ -1180,13 +1380,25 @@ class _CoupleSyncSheetBodyState extends ConsumerState<_CoupleSyncSheetBody> {
                           onPressed: canvas.isCloudSyncing
                               ? null
                               : _runManualFirebaseSync,
-                          child: const Text(
-                            'Sincronizar',
-                            style: TextStyle(fontSize: 12),
+                          child: Text(
+                            canvas.lastCloudSyncError != null
+                                ? 'Reintentar'
+                                : 'Sincronizar',
+                            style: const TextStyle(fontSize: 12),
                           ),
                         ),
                       ],
                     ),
+                    if (!kIsWeb) ...[
+                      TextButton.icon(
+                        onPressed: _savingOffline ? null : _prepareOffline,
+                        icon: const Icon(Icons.download_for_offline_outlined),
+                        label: const Text('Guardar cuaderno sin conexión'),
+                      ),
+                      if (_savingOffline)
+                        LinearProgressIndicator(value: _offlineProgress),
+                      if (_offlineStatus != null) Text(_offlineStatus!),
+                    ],
                   ] else ...<Widget>[
                     SizedBox(
                       width: double.infinity,
@@ -1218,6 +1430,13 @@ class _CoupleSyncSheetBodyState extends ConsumerState<_CoupleSyncSheetBody> {
             ),
             const SizedBox(height: 12),
 
+            if (!canvas.isActiveNotebookReadOnly)
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded),
+                title: const Text('Papelera del cuaderno'),
+                subtitle: const Text('Módulos eliminados en este dispositivo'),
+                onTap: _openTrash,
+              ),
             // 2. Respaldo .ZIP en Google Drive
             Container(
               padding: const EdgeInsets.all(14),

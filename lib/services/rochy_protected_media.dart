@@ -158,6 +158,26 @@ class RochyProtectedMedia {
     if (!_prefetching && _prefetch.isNotEmpty) unawaited(_downloadQueue());
   }
 
+  Future<void> prepareOffline(
+    Iterable<String> sources,
+    FirebaseCoupleConfig config,
+    void Function(int completed, int total, int bytes, int failed) progress,
+  ) async {
+    final references = sources.where(isProtected).toSet();
+    var completed = 0;
+    var bytes = 0;
+    var failed = 0;
+    progress(completed, references.length, bytes, failed);
+    for (final source in references) {
+      try {
+        bytes += await (await _localFile(source, config)).length();
+      } catch (_) {
+        failed++;
+      }
+      progress(++completed, references.length, bytes, failed);
+    }
+  }
+
   Future<void> _downloadQueue() async {
     _prefetching = true;
     final uid = account.uid;

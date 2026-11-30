@@ -73,6 +73,49 @@ class RochySecureSyncService extends RochyCloudSyncService {
   Set<String> _deleted(SecureDocument? doc) =>
       Set<String>.from(doc?.data['deletedNodeIds'] as List? ?? []);
 
+  String _surprisePath(String target, BentoNode node) =>
+      '$target/surprises/${node.authorId}/entries/${node.id}';
+
+  Future<RochyNotebook> _openSurprises(
+      RochySecureApi api, String target, RochyNotebook book, String role,
+      {required bool ownOnly}) async {
+    return book.copyWith(nodes: [
+      for (final node in book.nodes)
+        if (!node.isSealedSurprise || (ownOnly && node.authorId != role))
+          node
+        else
+          await _openSurprise(api, target, node, role),
+    ]);
+  }
+
+  Future<BentoNode> _openSurprise(
+      RochySecureApi api, String target, BentoNode node, String role) async {
+    if (node.authorId != role && node.surpriseUnlockAt == null) return node;
+    final doc = await api.read(_surprisePath(target, node),
+        allowForbidden: node.authorId != role);
+    return doc == null
+        ? node
+        : BentoNode.fromJson(
+            Map<String, dynamic>.from(doc.data['node'] as Map));
+  }
+
+  BentoNode _seal(BentoNode node) => BentoNode(
+        id: node.id,
+        type: BentoNodeType.quote,
+        colSpan: node.colSpan,
+        rowSpan: node.rowSpan,
+        colorTheme: node.colorTheme,
+        linkedNodeIds: const [],
+        tags: const [],
+        payload: const QuotePayload(
+            quoteText: 'Sorpresa', contextLabel: BentoNode.sealedSurpriseLabel),
+        createdAt: node.createdAt,
+        updatedAt: node.updatedAt,
+        authorId: node.authorId,
+        isSurprise: true,
+        surpriseUnlockAt: node.surpriseUnlockAt,
+      );
+
   RochyNotebook _merge(RochyNotebook local, RochyNotebook? remote,
       Set<String> deleted, String role) {
     if (remote == null) {
@@ -215,7 +258,13 @@ class RochySecureSyncService extends RochyCloudSyncService {
           local?.entity.sharingMode == NotebookSharingMode.privateOnly
               ? privateDoc ?? sharedDoc
               : sharedDoc ?? privateDoc;
-      final remote = remoteDoc == null ? null : _book(remoteDoc);
+      final remote = remoteDoc == null
+          ? null
+          : identical(remoteDoc, sharedDoc)
+              ? await _openSurprises(
+                  api, remoteDoc.path, _book(remoteDoc), role,
+                  ownOnly: true)
+              : _book(remoteDoc);
       if (local == null && remote == null) continue;
       if (local != null && local.entity.ownerAuthorId.isEmpty) {
         local =
@@ -283,7 +332,11 @@ class RochySecureSyncService extends RochyCloudSyncService {
           sharedDoc?.data['ownerProfileId'] == role &&
           privateDoc != null) {
         final other = identical(remoteDoc, sharedDoc) ? privateDoc : sharedDoc!;
-        book = _merge(book, _book(other), deleted, role);
+        final otherBook = identical(other, sharedDoc)
+            ? await _openSurprises(api, other.path, _book(other), role,
+                ownOnly: true)
+            : _book(other);
+        book = _merge(book, otherBook, deleted, role);
       }
       if (owner != role && remote != null) {
         book = book.copyWith(entity: remote.entity);
@@ -291,6 +344,10 @@ class RochySecureSyncService extends RochyCloudSyncService {
       deletedResult.addAll(_deleted(remoteDoc));
       if (local == null) added += book.nodes.length;
       if (!canWrite) {
+        if (sharedDoc != null) {
+          book = await _openSurprises(api, sharedDoc.path, book, role,
+              ownOnly: false);
+        }
         if (offlineMedia != null && !kIsWeb) {
           await rewriteNotebookMedia(book, (source) async {
             offlineSources.add(source);
@@ -314,13 +371,65 @@ class RochySecureSyncService extends RochyCloudSyncService {
             entity: book.entity.copyWith(coverImageUrl: ''), nodes: const []);
         targetDoc = await api.write(target, _data(envelope, {}), create: true);
       }
-      final cloudBook = await rewriteNotebookMedia(book, (source) async {
-        final uploaded = await media.upload(source, '$target/media');
+      Future<String> upload(String source, String prefix) async {
+        final uploaded = await media.upload(source, prefix);
         if (RochyProtectedMedia.isProtected(uploaded)) {
           offlineSources.add(uploaded);
         }
         return uploaded;
-      });
+      }
+
+      final privateNodes = <String, BentoNode>{};
+      if (book.entity.syncsToCloud) {
+        final remoteSealed = {
+          for (final node in _book(targetDoc).nodes)
+            if (node.isSealedSurprise && node.authorId != role) node.id: node,
+        };
+        final cloudNodes = <BentoNode>[];
+        for (final node in book.nodes) {
+          final foreignNotice = remoteSealed[node.id];
+          if (foreignNotice != null) {
+            cloudNodes.add(foreignNotice);
+          } else if (node.isSurprise &&
+              node.authorId == role &&
+              !node.isSealedSurprise) {
+            final path = _surprisePath(target, node);
+            final unlockAt = node.surpriseUnlockAt?.toUtc();
+            final dateKey =
+                unlockAt?.millisecondsSinceEpoch.toString() ?? 'never';
+            final uploaded = await rewriteNotebookMedia(
+                book.copyWith(
+                    entity: book.entity.copyWith(coverImageUrl: ''),
+                    nodes: [node]),
+                (source) => upload(source, '$path/media/$dateKey'));
+            final actual = uploaded.nodes.single;
+            final previous = await api.read(path);
+            final previousNode = previous?.data['node'];
+            final previousUnlock = previous?.data['unlockAt'] as String?;
+            if (jsonEncode(_canonical(previousNode)) !=
+                    jsonEncode(_canonical(actual.toJson())) ||
+                (previousUnlock == null
+                        ? null
+                        : DateTime.tryParse(previousUnlock)) !=
+                    unlockAt) {
+              await api.write(
+                  path, {'node': actual.toJson(), 'unlockAt': unlockAt},
+                  revision: previous?.revision, create: previous == null);
+            }
+            privateNodes[node.id] = actual;
+            cloudNodes.add(_seal(node));
+          } else {
+            cloudNodes.add(node);
+          }
+        }
+        book = book.copyWith(nodes: cloudNodes);
+      } else {
+        // A private copy never pulls in the other profile's sealed content.
+        book = book.copyWith(
+            nodes: book.nodes.where((node) => !node.isSealedSurprise).toList());
+      }
+      final cloudBook = await rewriteNotebookMedia(
+          book, (source) => upload(source, '$target/media'));
       final next = _data(cloudBook, deleted);
       final old = Map<String, dynamic>.from(targetDoc.data)
         ..remove('updatedAt');
@@ -340,15 +449,22 @@ class RochySecureSyncService extends RochyCloudSyncService {
       if (visibilityMarker != null && owner == role) {
         acknowledged.add(visibilityMarker);
       }
-      result.add(kIsWeb
-          ? cloudBook
-          : await rewriteNotebookMedia(
-              book,
-              (source) async => source.startsWith('rochy-storage://') ||
-                      source
-                          .startsWith('https://firebasestorage.googleapis.com/')
-                  ? await media.upload(source, '$target/media')
-                  : source));
+      var localBook = cloudBook.copyWith(nodes: [
+        for (final node in cloudBook.nodes) privateNodes[node.id] ?? node,
+      ]);
+      if (book.entity.syncsToCloud) {
+        localBook =
+            await _openSurprises(api, target, localBook, role, ownOnly: false);
+      }
+      if (!kIsWeb) {
+        localBook = await rewriteNotebookMedia(localBook, (source) async {
+          if (RochyProtectedMedia.isProtected(source)) {
+            offlineSources.add(source);
+          }
+          return source;
+        });
+      }
+      result.add(localBook);
     }
     offlineMedia?.saveForOffline(offlineSources, config);
     return CloudSyncResult(

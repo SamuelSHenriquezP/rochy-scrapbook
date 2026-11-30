@@ -6,6 +6,10 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/profileDevices/$(request.auth.uid)).data.profileId;
     }
     function trusted() { return signedIn() && profile() in ['samuel', 'rochy']; }
+    function usesLegacyCode(role) {
+      let path = /databases/$(database)/documents/profileAccess/$(role);
+      return !exists(path) || !('salt' in get(path).data);
+    }
     function member(room) {
       return trusted() && profile() in
         get(/databases/$(database)/documents/secureCouples/$(room)).data.members;
@@ -31,8 +35,8 @@ service cloud.firestore {
       allow list, update: if false;
     }
     match /profileAccess/{profileId} {
-      allow get: if trusted() && profileId == profile();
-      allow create, update: if trusted() && profileId == profile() &&
+      allow get: if trusted() && profileId == profile() && usesLegacyCode(profileId);
+      allow create, update: if trusted() && profileId == profile() && usesLegacyCode(profileId) &&
         request.resource.data.keys().hasOnly(['code', 'updatedAt']) && request.resource.data.code is string &&
         request.resource.data.updatedAt is timestamp &&
         getAfter(/databases/$(database)/documents/recoveryKeys/$(request.resource.data.code)).data.profiles == [profile()];
@@ -43,7 +47,7 @@ service cloud.firestore {
       allow create: if signedIn() && request.auth.uid == uid &&
         request.resource.data.keys().hasOnly(['profileId', 'invitationId']) &&
         request.resource.data.profileId in ['samuel', 'rochy'] &&
-        ((exists(/databases/$(database)/documents/recoveryKeys/$(request.resource.data.invitationId)) &&
+        ((usesLegacyCode(request.resource.data.profileId) && exists(/databases/$(database)/documents/recoveryKeys/$(request.resource.data.invitationId)) &&
           get(/databases/$(database)/documents/recoveryKeys/$(request.resource.data.invitationId)).data.profiles == [request.resource.data.profileId]) ||
         (get(/databases/$(database)/documents/deviceInvites/$(request.resource.data.invitationId)).data.profileId == request.resource.data.profileId &&
          get(/databases/$(database)/documents/deviceInvites/$(request.resource.data.invitationId)).data.expiresAt > request.time &&
@@ -107,6 +111,29 @@ service cloud.firestore {
            (resource.data.sharingMode == 'sharedEdit' &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nodes', 'deletedNodeIds', 'updatedAt'])));
         allow delete: if member(room) && resource.data.ownerProfileId == profile();
+
+        match /surprises/{author}/entries/{node} {
+          function bookData() {
+            return get(/databases/$(database)/documents/secureCouples/$(room)/notebooks/$(book)).data;
+          }
+          function canSeal() {
+            return member(room) && profile() == author &&
+              (bookData().ownerProfileId == author || bookData().sharingMode == 'sharedEdit');
+          }
+          allow get: if member(room) &&
+            (profile() == author || (bookData().sharingMode in ['sharedEdit', 'sharedViewOnly'] &&
+             resource.data.unlockAt is timestamp && request.time >= resource.data.unlockAt &&
+             !(node in bookData().deletedNodeIds)));
+          allow create, update: if canSeal() &&
+            request.resource.data.keys().hasAll(['node', 'unlockAt']) &&
+            request.resource.data.keys().hasOnly(['node', 'unlockAt']) &&
+            request.resource.data.node.id == node &&
+            request.resource.data.node.authorId == author &&
+            request.resource.data.node.isSurprise == true &&
+            (request.resource.data.unlockAt == null || request.resource.data.unlockAt is timestamp);
+          allow list: if false;
+          allow delete: if canSeal();
+        }
       }
     }
     match /profiles/{profileId}/notebookDeletions/{book} {

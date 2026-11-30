@@ -77,7 +77,9 @@ class RochySecureApi {
       {'key': config.apiKey, ...?query});
 
   Future<http.Response> _send(String method, String path,
-      {Object? body, Map<String, String>? query}) async {
+      {Object? body,
+      Map<String, String>? query,
+      bool allowForbidden = false}) async {
     final request = http.Request(method, _uri(path, query));
     request.headers.addAll(await headers);
     if (body != null) request.body = jsonEncode(body);
@@ -85,6 +87,7 @@ class RochySecureApi {
         .send(request)
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 25));
+    if (response.statusCode == 403 && allowForbidden) return response;
     if (response.statusCode == 401 || response.statusCode == 403) {
       throw const FirebaseSyncException(
           'Este dispositivo no tiene permiso para acceder a esos datos.');
@@ -100,9 +103,10 @@ class RochySecureApi {
     return response;
   }
 
-  Future<SecureDocument?> read(String path) async {
-    final response = await _send('GET', path);
-    return response.statusCode == 404
+  Future<SecureDocument?> read(String path,
+      {bool allowForbidden = false}) async {
+    final response = await _send('GET', path, allowForbidden: allowForbidden);
+    return response.statusCode == 404 || response.statusCode == 403
         ? null
         : SecureDocument.fromJson(
             jsonDecode(response.body) as Map<String, dynamic>);
@@ -148,7 +152,10 @@ class RochySecureApi {
     await account.initialize(
         projectId: config.projectId, apiKey: config.apiKey);
     final binding = await read('profileDevices/${account.uid}');
-    if (binding == null) return null;
+    if (binding == null) {
+      await account.clearVerifiedProfile();
+      return null;
+    }
     final profile = binding.data['profileId'] as String;
     await account.bindVerifiedProfile(profile);
     return profile;
@@ -170,7 +177,19 @@ class RochySecureApi {
   Future<void> linkDevice(String profile, String invitation) async {
     await account.initialize(
         projectId: config.projectId, apiKey: config.apiKey);
-    final token = normalizeAccessCode(invitation);
+    final entered = invitation.trim();
+    if (entered.isEmpty || utf8.encode(entered).length > 256) {
+      throw const FirebaseSyncException('Escribe un código de acceso válido.');
+    }
+    final link = await _accessRequest(
+        {'action': 'link', 'role': profile, 'code': entered});
+    if (link.statusCode == 200) {
+      await restoreBinding();
+      return;
+    }
+    // Existing profiles without a personalized code keep their legacy key.
+    if (link.statusCode != 404) _checkAccessResponse(link);
+    final token = normalizeAccessCode(entered);
     if (!RegExp(r'^[A-HJ-NP-Z2-9]{12}$').hasMatch(token) &&
         !RegExp(r'^[A-Za-z0-9_-]{32,128}$').hasMatch(token)) {
       throw const FirebaseSyncException(
@@ -255,6 +274,48 @@ class RochySecureApi {
       throw const FirebaseSyncException('Vincula primero este dispositivo.');
     }
     return (await read('profileAccess/$role'))?.data['code'] as String?;
+  }
+
+  Future<http.Response> _accessRequest(Map<String, String> data) async => client
+      .post(
+          Uri.https('us-central1-${config.projectId}.cloudfunctions.net',
+              '/rochyAccess'),
+          headers: await headers,
+          body: jsonEncode(data))
+      .timeout(const Duration(seconds: 35));
+
+  void _checkAccessResponse(http.Response response) {
+    if (response.statusCode == 200) return;
+    throw FirebaseSyncException(switch (response.statusCode) {
+      400 => 'El código no es válido.',
+      401 || 403 => 'Código incorrecto o dispositivo sin permiso.',
+      429 => 'Demasiados intentos. Espera cinco minutos e inténtalo de nuevo.',
+      _ => 'El servicio de acceso no está disponible. Inténtalo de nuevo.',
+    });
+  }
+
+  Future<void> setPersonalCode(String code) async {
+    _checkAccessResponse(
+        await _accessRequest({'action': 'changeCode', 'code': code.trim()}));
+  }
+
+  Future<bool> hasPersonalCode() async {
+    final response = await _accessRequest({'action': 'status'});
+    _checkAccessResponse(response);
+    return jsonDecode(response.body)['customCode'] == true;
+  }
+
+  Future<List<Map<String, dynamic>>> linkedDevices() async {
+    final response = await _accessRequest({'action': 'devices'});
+    _checkAccessResponse(response);
+    return (jsonDecode(response.body)['devices'] as List<dynamic>)
+        .map((entry) => Map<String, dynamic>.from(entry as Map))
+        .toList();
+  }
+
+  Future<void> revokeDevice(String id) async {
+    _checkAccessResponse(
+        await _accessRequest({'action': 'revoke', 'deviceId': id}));
   }
 
   Future<String> changeAccessCode() async {

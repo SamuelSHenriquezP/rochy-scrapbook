@@ -122,18 +122,18 @@ class RochySecureMediaSession {
     } else {
       File? file;
       if (!kIsWeb) {
-        final original = File(source);
-        if (await original.exists()) file = original;
-        if (file == null) {
-          final name = _basename(source);
-          if (name.isNotEmpty &&
-              name != '.' &&
-              name != '..' &&
-              !name.contains('/') &&
-              !name.contains('\\')) {
-            final dir = await media.ensureMediaDir();
-            final recovered = File('${dir.path}${Platform.pathSeparator}$name');
-            if (await recovered.exists()) file = recovered;
+        final name = _basename(source);
+        if (name.isNotEmpty &&
+            name != '.' &&
+            name != '..' &&
+            !name.contains('/') &&
+            !name.contains('\\') &&
+            !name.contains(':')) {
+          final dir = await media.ensureMediaDir();
+          final recovered = File('${dir.path}${Platform.pathSeparator}$name');
+          if (await FileSystemEntity.type(recovered.path, followLinks: false) ==
+              FileSystemEntityType.file) {
+            file = recovered;
           }
         }
       }
@@ -144,6 +144,9 @@ class RochySecureMediaSession {
             : '${RochyCloudSyncService.pendingMediaPrefix}${Uri.encodeComponent(_basename(source))}';
         pending.add(marker);
         return marker;
+      }
+      if (await file.length() > 100 * 1024 * 1024) {
+        throw const FirebaseSyncException('El archivo supera los 100 MB.');
       }
       bytes = await file.readAsBytes();
       mime = _mime(file.path);

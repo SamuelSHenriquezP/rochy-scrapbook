@@ -1,4 +1,5 @@
 {
+  "functions": {"source": "functions", "runtime": "nodejs22"},
   "hosting": {
     "site": "rochy-172d1",
     "public": "build/web",

@@ -179,6 +179,13 @@ class RochyAccountService extends ChangeNotifier {
   }
 
   // Call only after reading the server-protected profileDevices document.
+  Future<void> clearVerifiedProfile() async {
+    if (_authorId == null) return;
+    _authorId = null;
+    notifyListeners();
+    await _save();
+  }
+
   Future<void> bindVerifiedProfile(String profileId) async {
     if (_uid == null || !{'samuel', 'rochy'}.contains(profileId)) {
       throw const RochyAccountException(

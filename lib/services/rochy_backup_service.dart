@@ -8,6 +8,70 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/bento_node.dart';
 
+mixin _BoundedBackupOutput on OutputStream {
+  int get limit;
+
+  void _check(int count) {
+    if (length + count > limit) {
+      throw const FormatException(
+          'El respaldo supera el tamaño permitido al descomprimirlo.');
+    }
+  }
+
+  @override
+  void writeByte(int value) {
+    _check(1);
+    super.writeByte(value);
+  }
+
+  @override
+  void writeBytes(List<int> bytes, {int? length}) {
+    _check(length ?? bytes.length);
+    super.writeBytes(bytes, length: length);
+  }
+
+  @override
+  void writeRange(Uint8List bytes, int start, int end) {
+    _check(end - start);
+    super.writeRange(bytes, start, end);
+  }
+
+  @override
+  void writeBackReference(int distance, int count) {
+    _check(count);
+    super.writeBackReference(distance, count);
+  }
+
+  @override
+  void writeStream(InputStream stream) {
+    final chunk = Uint8List(16384);
+    final position = stream.position;
+    try {
+      while (!stream.isEOS) {
+        final count = stream.readInto(chunk, 0, chunk.length);
+        if (count == 0) break;
+        writeRange(chunk, 0, count);
+      }
+    } finally {
+      stream.setPosition(position);
+    }
+  }
+}
+
+class _BackupManifestOutput extends OutputMemoryStream
+    with _BoundedBackupOutput {
+  _BackupManifestOutput(this.limit);
+  @override
+  final int limit;
+}
+
+class _BackupMediaOutput extends OutputFileStream with _BoundedBackupOutput {
+  _BackupMediaOutput(String path, this.limit)
+      : super.withFileHandle(FileHandle(path, mode: FileAccess.write));
+  @override
+  final int limit;
+}
+
 final rochyBackupServiceProvider = Provider<RochyBackupService>((ref) {
   return RochyBackupService();
 });
@@ -105,6 +169,10 @@ class RochyBackupService {
   static const String backupFormat = 'rochy_backup';
   static const int backupVersion = 1;
   static const String mediaScheme = 'rochy_media://';
+  static const int _maxManifestBytes = 8 * 1024 * 1024;
+  static const int _maxEntryBytes = 100 * 1024 * 1024;
+  static const int _maxBackupBytes = 512 * 1024 * 1024;
+  static const int _maxArchiveEntries = 1200;
 
   String _joinPath(String dir, String child) {
     final sep = Platform.pathSeparator;
@@ -182,9 +250,8 @@ class RochyBackupService {
 
       mediaSeq++;
       final rawExt = _extension(trimmed).toLowerCase();
-      final cleanExt = RegExp(r'^\.[a-z0-9]{1,8}$').hasMatch(rawExt)
-          ? rawExt
-          : '.bin';
+      final cleanExt =
+          RegExp(r'^\.[a-z0-9]{1,8}$').hasMatch(rawExt) ? rawExt : '.bin';
       final key = 'm_${mediaSeq.toString().padLeft(3, '0')}$cleanExt';
       pathToKey[trimmed] = key;
       orderedFiles.add((key: key, file: File(trimmed)));
@@ -273,7 +340,8 @@ class RochyBackupService {
         ],
         subject: 'Respaldo completo de Rochy',
         title: 'Exportar respaldo Rochy',
-        text: 'Archivo portable de Rochy con cuadernos, fotos, videos y notas de voz.',
+        text:
+            'Archivo portable de Rochy con cuadernos, fotos, videos y notas de voz.',
       ),
     );
   }
@@ -291,6 +359,10 @@ class RochyBackupService {
       final header = await _readMagicHeader(file);
       final looksZip =
           header.length >= 2 && header[0] == 0x50 && header[1] == 0x4B; // PK
+      if (await file.length() >
+          (looksZip ? _maxBackupBytes : _maxManifestBytes)) {
+        throw const FormatException('El respaldo supera el tamaño permitido.');
+      }
 
       if (looksZip) {
         fileStream = InputFileStream(file.path);
@@ -314,8 +386,21 @@ class RochyBackupService {
       return parseBackupFile(File(localPath));
     }
     // Fallback para URIs SAF (content://) sin ruta directa en disco.
-    final bytes = await picked.readAsBytes();
-    return _parseBytes(bytes);
+    if ((picked.lengthSync() ?? 0) > _maxBackupBytes) {
+      throw const FormatException('El respaldo supera el tamaño permitido.');
+    }
+    final bytes = BytesBuilder(copy: false);
+    final header = <int>[];
+    await for (final chunk in picked.readAsByteStream()) {
+      if (header.length < 2) header.addAll(chunk.take(2 - header.length));
+      final zip = header.length == 2 && header[0] == 0x50 && header[1] == 0x4B;
+      if (bytes.length + chunk.length >
+          (zip ? _maxBackupBytes : _maxManifestBytes)) {
+        throw const FormatException('El respaldo supera el tamaño permitido.');
+      }
+      bytes.add(chunk);
+    }
+    return _parseBytes(bytes.takeBytes());
   }
 
   Future<RochyRestoredBundle> materializeBackupMedia(
@@ -347,11 +432,21 @@ class RochyBackupService {
 
         final safeKey = rawKey.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
         final destPath = _joinPath(mediaDir.path, '$prefix$safeKey');
-        final out = OutputFileStream(destPath);
+        final out = _BackupMediaOutput(destPath, entry.size);
         try {
-          entry.writeContent(out);
-        } finally {
-          await out.close();
+          try {
+            entry.writeContent(out);
+            if (out.length != entry.size) {
+              throw const FormatException(
+                  'El tamaño de un archivo del respaldo no coincide.');
+            }
+          } finally {
+            await out.close();
+          }
+        } catch (_) {
+          final incomplete = File(destPath);
+          if (await incomplete.exists()) await incomplete.delete();
+          rethrow;
         }
         keyToLocalPath['$mediaScheme$rawKey'] = destPath;
         restoredMediaCount++;
@@ -362,7 +457,7 @@ class RochyBackupService {
       if (raw.startsWith(mediaScheme)) {
         return keyToLocalPath[raw] ?? '';
       }
-      return raw;
+      return _safeImportedMedia(raw);
     }
 
     final restoredBooks = parsed.notebooks
@@ -395,8 +490,14 @@ class RochyBackupService {
   RochyParsedBackup _parseBytes(Uint8List bytes) {
     final isZip = bytes.length >= 2 && bytes[0] == 0x50 && bytes[1] == 0x4B;
     if (isZip) {
+      if (bytes.length > _maxBackupBytes) {
+        throw const FormatException('El respaldo supera el tamaño permitido.');
+      }
       final archive = ZipDecoder().decodeBytes(bytes);
       return _buildParsedFromArchive(archive);
+    }
+    if (bytes.length > _maxManifestBytes) {
+      throw const FormatException('El respaldo supera el tamaño permitido.');
     }
     return _parseManifestOrLegacyJson(utf8.decode(bytes));
   }
@@ -405,12 +506,30 @@ class RochyBackupService {
     Archive archive, {
     InputFileStream? fileStream,
   }) {
+    if (archive.files.length > _maxArchiveEntries) {
+      throw const FormatException('El respaldo contiene demasiados archivos.');
+    }
+    var total = 0;
+    for (final entry in archive.files) {
+      final limit =
+          entry.name == 'manifest.json' ? _maxManifestBytes : _maxEntryBytes;
+      total += entry.size;
+      if (entry.size < 0 || entry.size > limit || total > _maxBackupBytes) {
+        throw const FormatException(
+            'El respaldo supera el tamaño permitido al descomprimirlo.');
+      }
+    }
     final manifestEntry = archive.findFile('manifest.json');
     if (manifestEntry == null) {
       throw const FormatException('Falta manifest.json dentro del respaldo.');
     }
-    final manifestBytes = manifestEntry.readBytes();
-    if (manifestBytes == null || manifestBytes.isEmpty) {
+    if (!manifestEntry.isFile || manifestEntry.isSymbolicLink) {
+      throw const FormatException('manifest.json no es un archivo válido.');
+    }
+    final manifestOutput = _BackupManifestOutput(manifestEntry.size);
+    manifestEntry.writeContent(manifestOutput);
+    final manifestBytes = manifestOutput.getBytes();
+    if (manifestBytes.isEmpty || manifestBytes.length != manifestEntry.size) {
       throw const FormatException('manifest.json vacío.');
     }
 
@@ -469,10 +588,9 @@ class RochyBackupService {
           .toSet();
       return RochyParsedBackup(
         notebooks: notebooks,
-        activeNotebookId:
-            activeId != null && activeId.isNotEmpty
-                ? activeId
-                : notebooks.first.entity.id,
+        activeNotebookId: activeId != null && activeId.isNotEmpty
+            ? activeId
+            : notebooks.first.entity.id,
         showPaperGrain: map['showPaperGrain'] as bool?,
         textScaleFactor: (map['textScaleFactor'] as num?)?.toDouble(),
         mediaEntryCount: mediaEntryCount,
@@ -523,6 +641,22 @@ class RochyBackupService {
           )
           .toList(growable: false),
     );
+  }
+
+  String _safeImportedMedia(String raw) {
+    final value = raw.trim();
+    if (value.startsWith('assets/') ||
+        value.startsWith('data:') ||
+        value.startsWith('rochy-storage://') ||
+        value.startsWith('rochy-pending-media:')) {
+      return value;
+    }
+    final uri = Uri.tryParse(value);
+    return uri != null &&
+            (uri.scheme == 'https' || uri.scheme == 'http') &&
+            uri.host.isNotEmpty
+        ? value
+        : '';
   }
 
   BentoPayload _rewritePayloadMedia(

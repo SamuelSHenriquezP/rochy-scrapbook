@@ -472,7 +472,15 @@ class BentoNode {
 
   DateTime get effectiveUpdatedAt => updatedAt ?? createdAt;
 
+  static const sealedSurpriseLabel = '__rochy_sealed_surprise_v1';
+
+  bool get isSealedSurprise =>
+      isSurprise &&
+      payload is QuotePayload &&
+      (payload as QuotePayload).contextLabel == sealedSurpriseLabel;
+
   bool get isSurpriseCurrentlyLocked {
+    if (isSealedSurprise) return true;
     if (!isSurprise) return false;
     final unlock = surpriseUnlockAt;
     if (unlock == null) return true;
