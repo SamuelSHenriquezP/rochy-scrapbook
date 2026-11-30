@@ -77,8 +77,11 @@ class _VideoMemoryCardWidgetState extends ConsumerState<VideoMemoryCardWidget> {
           return;
         }
         _protectedPlayback = playback;
-        ctrl = VideoPlayerController.networkUrl(Uri.parse(playback.url),
-            httpHeaders: playback.headers);
+        final uri = Uri.parse(playback.url);
+        ctrl = !kIsWeb && uri.scheme == 'file'
+            ? VideoPlayerController.file(File.fromUri(uri))
+            : VideoPlayerController.networkUrl(uri,
+                httpHeaders: playback.headers);
       } else if (isRemote) {
         ctrl = VideoPlayerController.networkUrl(Uri.parse(source));
       } else if (!kIsWeb && File(source).existsSync()) {

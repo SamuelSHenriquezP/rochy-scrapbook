@@ -1,3 +1,6 @@
+import 'media_editor_surface.dart';
+import 'package:flutter/foundation.dart';
+import '../../services/rochy_protected_media.dart';
 import 'dart:io';
 import '../editorial_image.dart';
 import 'dart:math' as math;
@@ -16,16 +19,39 @@ Future<String?> showRochyPhotoCropSheet(
   required RochyThemeData theme,
   bool startSquare = false,
 }) async {
+  var editablePath = sourcePath;
+  if (RochyProtectedMedia.isProtected(sourcePath)) {
+    try {
+      final media = ref.read(rochyProtectedMediaProvider);
+      final config = ref.read(bentoCanvasProvider).cloudConfig;
+      editablePath = kIsWeb
+          ? Uri.dataFromBytes(await media.bytes(sourcePath, config),
+                  mimeType: 'image/jpeg')
+              .toString()
+          : Uri.parse((await media.playback(sourcePath, config)).url)
+              .toFilePath();
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('No se pudo abrir esta foto para editarla.')));
+      }
+      return null;
+    }
+  }
+  if (!context.mounted) return null;
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _RochyPhotoCropBody(
-      sourcePath: sourcePath,
-      theme: theme,
-      startSquare: startSquare,
-    ),
+    builder: (_) => MediaEditorSurface(
+        accent: theme.terracotta,
+        child: _RochyPhotoCropBody(
+          sourcePath: editablePath,
+          originalPath: sourcePath,
+          theme: theme,
+          startSquare: startSquare,
+        )),
   );
 }
 
@@ -34,6 +60,7 @@ enum _CropAspectPreset {
   square('1:1', 1.0),
   landscape('4:3', 4 / 3),
   portrait('3:4', 3 / 4),
+  wide('16:9', 16 / 9),
   polaroid('Polaroid', 4 / 5);
 
   const _CropAspectPreset(this.label, this.ratio);
@@ -46,11 +73,13 @@ enum _DragHandle { none, move, topLeft, topRight, bottomLeft, bottomRight }
 class _RochyPhotoCropBody extends ConsumerStatefulWidget {
   const _RochyPhotoCropBody({
     required this.sourcePath,
+    required this.originalPath,
     required this.theme,
     this.startSquare = false,
   });
 
   final String sourcePath;
+  final String originalPath;
   final RochyThemeData theme;
   final bool startSquare;
 
@@ -134,17 +163,8 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
     setState(() {
       _rotationQuarterTurns = (_rotationQuarterTurns + 1) % 4;
       _cropRect = const Rect.fromLTWH(0.06, 0.06, 0.88, 0.88);
-      if (_preset.ratio != null) {
-        final targetNormRatio = _preset.ratio! / _effectiveAspectRatio;
-        var w = 0.86;
-        var h = w / targetNormRatio;
-        if (h > 0.88) {
-          h = 0.88;
-          w = (h * targetNormRatio).clamp(0.2, 0.92);
-        }
-        _cropRect = Rect.fromLTWH((1 - w) / 2, (1 - h) / 2, w, h);
-      }
     });
+    if (_preset.ratio != null) _applyPreset(_preset);
   }
 
   _DragHandle _hitTestHandle(Offset local, Size box) {
@@ -183,7 +203,7 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
     }
     final dx = (local.dx - startPt.dx) / box.width;
     final dy = (local.dy - startPt.dy) / box.height;
-    const minSpan = 0.16;
+    final minSpan = math.min(.12, math.min(startRect.width, startRect.height));
 
     setState(() {
       if (_activeHandle == _DragHandle.move) {
@@ -217,39 +237,26 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
       }
 
       if (_preset.ratio != null) {
-        final normRatio = _preset.ratio! / _effectiveAspectRatio;
-        var w = (right - left).clamp(minSpan, 1.0);
-        var h = w / normRatio;
-        if (h < minSpan) {
-          h = minSpan;
-          w = (h * normRatio).clamp(minSpan, 1.0);
-        }
-        if (_activeHandle == _DragHandle.topLeft ||
-            _activeHandle == _DragHandle.bottomLeft) {
-          left = (right - w).clamp(0.0, right - minSpan);
-          w = right - left;
-          h = w / normRatio;
-        }
-        if (_activeHandle == _DragHandle.topLeft ||
-            _activeHandle == _DragHandle.topRight) {
-          top = (bottom - h).clamp(0.0, bottom - minSpan);
-          h = bottom - top;
-          w = h * normRatio;
-          if (_activeHandle == _DragHandle.topLeft) {
-            left = (right - w).clamp(0.0, right - minSpan);
-          } else {
-            right = (left + w).clamp(left + minSpan, 1.0);
-          }
-        } else {
-          bottom = (top + h).clamp(top + minSpan, 1.0);
-          h = bottom - top;
-          w = h * normRatio;
-          if (_activeHandle == _DragHandle.bottomLeft) {
-            left = (right - w).clamp(0.0, right - minSpan);
-          } else {
-            right = (left + w).clamp(left + minSpan, 1.0);
-          }
-        }
+        final ratio = _preset.ratio! / _effectiveAspectRatio;
+        final fromLeft = _activeHandle == _DragHandle.topLeft ||
+            _activeHandle == _DragHandle.bottomLeft;
+        final fromTop = _activeHandle == _DragHandle.topLeft ||
+            _activeHandle == _DragHandle.topRight;
+        final anchorX = fromLeft ? startRect.right : startRect.left;
+        final anchorY = fromTop ? startRect.bottom : startRect.top;
+        final maxWidth = math.min(fromLeft ? anchorX : 1 - anchorX,
+            (fromTop ? anchorY : 1 - anchorY) * ratio);
+        final widthFromX = startRect.width + (fromLeft ? -dx : dx);
+        final widthFromY = startRect.width + (fromTop ? -dy : dy) * ratio;
+        final requested = dx.abs() * box.width >= dy.abs() * box.height
+            ? widthFromX
+            : widthFromY;
+        final width =
+            requested.clamp(math.min(.06, maxWidth), maxWidth).toDouble();
+        final height = width / ratio;
+        _cropRect = Rect.fromLTWH(fromLeft ? anchorX - width : anchorX,
+            fromTop ? anchorY - height : anchorY, width, height);
+        return;
       }
 
       _cropRect = Rect.fromLTRB(
@@ -261,13 +268,12 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
     });
   }
 
-  Future<void> _save({required bool fullImage}) async {
+  Future<void> _save() async {
     if (_saving) return;
     HapticFeedback.lightImpact();
     setState(() => _saving = true);
     try {
-      final rect =
-          fullImage ? const Rect.fromLTWH(0.0, 0.0, 1.0, 1.0) : _cropRect;
+      final rect = _cropRect;
       final res = await ref
           .read(mediaAndAuthServiceProvider)
           .processCroppedAndCompressedImage(
@@ -281,9 +287,15 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
             quality: 78,
           );
       if (!mounted) return;
-      Navigator.of(context).pop(res?.path ?? widget.sourcePath);
+      if (res == null) throw StateError('No se pudo guardar el recorte');
+      Navigator.of(context).pop(res.path);
     } catch (_) {
-      if (mounted) Navigator.of(context).pop(widget.sourcePath);
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+            'No se pudo guardar el recorte. Puedes usar la foto original.'),
+      ));
     }
   }
 
@@ -301,7 +313,7 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
     final h = MediaQuery.sizeOf(context).height;
 
     return Container(
-      height: h * 0.88,
+      height: math.max(520, h * 0.88),
       decoration: const BoxDecoration(
         color: Color(0xFF1A1411),
         borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
@@ -326,7 +338,7 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
-                        'Recortar y comprimir foto',
+                        'Editar foto',
                         style: RochyTypography.cardSerifTitle(
                           const Color(0xFFFAF7F2),
                           fontSize: 19,
@@ -356,7 +368,7 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               child: Center(
                 child: AspectRatio(
-                  aspectRatio: _effectiveAspectRatio.clamp(0.42, 2.2),
+                  aspectRatio: _effectiveAspectRatio,
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final box =
@@ -402,8 +414,26 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
               ),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(children: [
+              const Expanded(child: Text('Arrastra el marco o sus esquinas')),
+              IconButton(
+                  tooltip: 'Restablecer',
+                  onPressed: _saving
+                      ? null
+                      : () {
+                          _rotationQuarterTurns = 0;
+                          _cropRect = const Rect.fromLTWH(.06, .06, .88, .88);
+                          _applyPreset(widget.startSquare
+                              ? _CropAspectPreset.square
+                              : _CropAspectPreset.free);
+                        },
+                  icon: const Icon(Icons.restart_alt)),
+            ]),
+          ),
           SizedBox(
-            height: 44,
+            height: 48,
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -430,6 +460,7 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
                     child: ChoiceChip(
                       selected: selected,
                       selectedColor: theme.terracotta,
+                      checkmarkColor: Colors.white,
                       backgroundColor: Colors.white.withValues(alpha: 0.08),
                       side: BorderSide(
                         color: selected
@@ -468,8 +499,10 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: const StadiumBorder(),
                       ),
-                      onPressed: _saving ? null : () => _save(fullImage: true),
-                      child: const Text('Usar completa'),
+                      onPressed: _saving
+                          ? null
+                          : () => Navigator.pop(context, widget.originalPath),
+                      child: const Text('Usar original'),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -482,7 +515,7 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: const StadiumBorder(),
                       ),
-                      onPressed: _saving ? null : () => _save(fullImage: false),
+                      onPressed: _saving ? null : _save,
                       icon: _saving
                           ? const SizedBox(
                               width: 16,

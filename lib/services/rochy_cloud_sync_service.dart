@@ -9,11 +9,14 @@ import 'package:http/http.dart' as http;
 import '../models/bento_node.dart';
 import 'media_and_auth_service.dart';
 import 'rochy_account_service.dart';
+import 'rochy_protected_media.dart';
 import 'rochy_secure_sync_service.dart';
 
 final rochyCloudSyncServiceProvider = Provider<RochyCloudSyncService>((ref) {
   final account = ref.read(rochyAccountProvider);
-  return RochySecureSyncService(account, client: account.httpClient);
+  return RochySecureSyncService(account,
+      client: account.httpClient,
+      offlineMedia: ref.read(rochyProtectedMediaProvider));
 });
 
 class FirebaseCoupleConfig {

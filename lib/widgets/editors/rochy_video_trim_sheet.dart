@@ -1,3 +1,5 @@
+import 'media_editor_surface.dart';
+import '../../services/rochy_protected_media.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'dart:math' as math;
@@ -24,32 +26,41 @@ Future<TrimmedVideoResult?> showRochyVideoTrimSheet(
   required String sourcePath,
   required RochyThemeData theme,
 }) async {
-  if (kIsWeb) {
-    final info = await ref
-        .read(mediaAndAuthServiceProvider)
-        .inspectVideoForTrimmer(sourcePath);
-    if (!context.mounted) return null;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
-      content: Text(
-          'Se adjuntará el video completo. El recorte está disponible en la app del teléfono.'),
-    ));
-    return (
-      videoPath: sourcePath,
-      thumbnailPath: '',
-      durationSeconds: (info.durationMs / 1000).ceil(),
-      sizeBytes: Uri.parse(sourcePath).data?.contentAsBytes().length ?? 0
-    );
+  ProtectedMediaPlayback? playback;
+  var editablePath = sourcePath;
+  if (RochyProtectedMedia.isProtected(sourcePath)) {
+    try {
+      playback = await ref
+          .read(rochyProtectedMediaProvider)
+          .playback(sourcePath, ref.read(bentoCanvasProvider).cloudConfig);
+      editablePath =
+          kIsWeb ? playback.url : Uri.parse(playback.url).toFilePath();
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('No se pudo abrir el video para editarlo.')));
+      }
+      return null;
+    }
   }
-  return showModalBottomSheet<TrimmedVideoResult>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    builder: (_) => _RochyVideoTrimBody(
-      sourcePath: sourcePath,
-      theme: theme,
-    ),
-  );
+  try {
+    if (!context.mounted) return null;
+    return await showModalBottomSheet<TrimmedVideoResult>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => MediaEditorSurface(
+          accent: theme.terracotta,
+          child: _RochyVideoTrimBody(
+            sourcePath: editablePath,
+            originalPath: sourcePath,
+            theme: theme,
+          )),
+    );
+  } finally {
+    playback?.release();
+  }
 }
 
 enum _TrimDragMode { none, start, end, window }
@@ -57,10 +68,12 @@ enum _TrimDragMode { none, start, end, window }
 class _RochyVideoTrimBody extends ConsumerStatefulWidget {
   const _RochyVideoTrimBody({
     required this.sourcePath,
+    required this.originalPath,
     required this.theme,
   });
 
   final String sourcePath;
+  final String originalPath;
   final RochyThemeData theme;
 
   @override
@@ -70,10 +83,12 @@ class _RochyVideoTrimBody extends ConsumerStatefulWidget {
 
 class _RochyVideoTrimBodyState extends ConsumerState<_RochyVideoTrimBody> {
   static const int _maxClipMs = 30000;
-  static const int _minClipMs = 1000;
+  int get _minClipMs => math.min(1000, _totalMs);
 
   VideoPlayerController? _controller;
   bool _playerReady = false;
+  bool _loadFailed = false;
+  bool _muted = false;
   int _totalMs = 10000;
   int _startMs = 0;
   int _endMs = 10000;
@@ -96,32 +111,40 @@ class _RochyVideoTrimBodyState extends ConsumerState<_RochyVideoTrimBody> {
   }
 
   Future<void> _initVideo() async {
-    final file = File(widget.sourcePath);
+    final file = kIsWeb ? null : File(widget.sourcePath);
     try {
-      _originalBytes = await file.length();
+      _originalBytes = kIsWeb
+          ? Uri.tryParse(widget.sourcePath)?.data?.contentAsBytes().length ?? 0
+          : await file!.length();
     } catch (_) {}
 
-    final ctrl = VideoPlayerController.file(file);
+    if (!mounted) return;
+    final ctrl = kIsWeb
+        ? VideoPlayerController.networkUrl(Uri.parse(widget.sourcePath))
+        : VideoPlayerController.file(file!);
     _controller = ctrl;
     try {
       await ctrl.initialize();
+      if (!mounted) return;
       ctrl.addListener(_onPlayerTick);
-      final durMs = math.max(1000, ctrl.value.duration.inMilliseconds);
+      final durMs = math.max(1, ctrl.value.duration.inMilliseconds);
       final ratio =
           ctrl.value.aspectRatio > 0.1 ? ctrl.value.aspectRatio : 16 / 9;
       if (mounted) {
         setState(() {
           _totalMs = durMs;
           _startMs = 0;
-          _endMs = math.min(durMs, _maxClipMs);
+          _endMs = kIsWeb ? durMs : math.min(durMs, _maxClipMs);
           _playheadMs = 0;
           _aspectRatio = ratio;
           _playerReady = true;
         });
       }
-      await ctrl.play();
-    } catch (_) {}
-
+    } catch (_) {
+      if (mounted) setState(() => _loadFailed = true);
+      return;
+    }
+    if (!mounted || kIsWeb) return;
     final meta = await ref
         .read(mediaAndAuthServiceProvider)
         .inspectVideoForTrimmer(widget.sourcePath, frameCount: 8);
@@ -143,7 +166,7 @@ class _RochyVideoTrimBodyState extends ConsumerState<_RochyVideoTrimBody> {
       ctrl.seekTo(Duration(milliseconds: _startMs));
     }
     if ((posMs - _playheadMs).abs() >= 75) {
-      setState(() => _playheadMs = posMs.clamp(_startMs, _endMs));
+      setState(() => _playheadMs = posMs.clamp(0, _totalMs));
     }
   }
 
@@ -237,7 +260,16 @@ class _RochyVideoTrimBodyState extends ConsumerState<_RochyVideoTrimBody> {
   }
 
   Future<void> _confirmTrim() async {
-    if (_saving) return;
+    if (_saving || !_playerReady) return;
+    if (kIsWeb) {
+      Navigator.pop<TrimmedVideoResult>(context, (
+        videoPath: widget.originalPath,
+        thumbnailPath: '',
+        durationSeconds: (_totalMs / 1000).ceil(),
+        sizeBytes: _originalBytes,
+      ));
+      return;
+    }
     HapticFeedback.lightImpact();
     _controller?.pause();
     setState(() => _saving = true);
@@ -270,7 +302,7 @@ class _RochyVideoTrimBodyState extends ConsumerState<_RochyVideoTrimBody> {
     final selectedSecsLabel = '${(selectedMs / 1000).toStringAsFixed(1)} s';
 
     return Container(
-      height: h * 0.90,
+      height: math.max(520, h * 0.90),
       decoration: const BoxDecoration(
         color: Color(0xFF1A1411),
         borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
@@ -295,7 +327,7 @@ class _RochyVideoTrimBodyState extends ConsumerState<_RochyVideoTrimBody> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
-                        'Recortar video (máx. 30 s)',
+                        kIsWeb ? 'Vista previa del video' : 'Editar video',
                         style: RochyTypography.cardSerifTitle(
                           const Color(0xFFFAF7F2),
                           fontSize: 19,
@@ -325,7 +357,7 @@ class _RochyVideoTrimBodyState extends ConsumerState<_RochyVideoTrimBody> {
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
               child: Center(
                 child: AspectRatio(
-                  aspectRatio: _aspectRatio.clamp(0.55, 1.9),
+                  aspectRatio: _aspectRatio,
                   child: GestureDetector(
                     onTap: _togglePlay,
                     child: ClipRRect(
@@ -335,6 +367,9 @@ class _RochyVideoTrimBodyState extends ConsumerState<_RochyVideoTrimBody> {
                         children: <Widget>[
                           if (_playerReady && _controller != null)
                             VideoPlayer(_controller!)
+                          else if (_loadFailed)
+                            const Center(
+                                child: Text('No se pudo abrir el video'))
                           else
                             const ColoredBox(
                               color: Color(0xFF281F1A),
@@ -370,7 +405,7 @@ class _RochyVideoTrimBodyState extends ConsumerState<_RochyVideoTrimBody> {
                               ),
                             ),
                           ),
-                          if (!_playerReady ||
+                          if (_playerReady &&
                               !(_controller?.value.isPlaying ?? false))
                             Center(
                               child: Container(
@@ -399,268 +434,319 @@ class _RochyVideoTrimBodyState extends ConsumerState<_RochyVideoTrimBody> {
             ),
           ),
 
-          // Marcadores de segundos + ajuste fino
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: _TimeAdjustBox(
-                    label: 'Inicio',
-                    timeText: _fmt(_startMs),
-                    onMinus: () => _nudgeStart(-500),
-                    onPlus: () => _nudgeStart(500),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 9,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.terracotta.withValues(alpha: 0.22),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: theme.terracotta.withValues(alpha: 0.65),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(children: [
+              IconButton(
+                tooltip: _controller?.value.isPlaying == true
+                    ? 'Pausar'
+                    : 'Reproducir',
+                onPressed: _playerReady ? _togglePlay : null,
+                icon: Icon(_controller?.value.isPlaying == true
+                    ? Icons.pause
+                    : Icons.play_arrow),
+              ),
+              Expanded(
+                  child: Slider(
+                max: _totalMs.toDouble(),
+                value: _playheadMs.clamp(0, _totalMs).toDouble(),
+                onChanged: !_playerReady
+                    ? null
+                    : (value) {
+                        setState(() => _playheadMs = value.round());
+                        _seekLive(_playheadMs);
+                      },
+                onChangeEnd: !_playerReady
+                    ? null
+                    : (value) => _controller
+                        ?.seekTo(Duration(milliseconds: value.round())),
+              )),
+              IconButton(
+                tooltip: _muted ? 'Activar sonido' : 'Silenciar',
+                onPressed: !_playerReady
+                    ? null
+                    : () {
+                        setState(() => _muted = !_muted);
+                        _controller?.setVolume(_muted ? 0 : 1);
+                      },
+                icon: Icon(_muted
+                    ? Icons.volume_off_outlined
+                    : Icons.volume_up_outlined),
+              ),
+            ]),
+          ),
+          if (kIsWeb)
+            const Padding(
+                padding: EdgeInsets.all(12),
+                child: Text(
+                    'Puedes usar el video completo aqu?. Para recortarlo, abre la app en Android.')),
+          if (!kIsWeb && _playerReady)
+            // Marcadores de segundos + ajuste fino
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: _TimeAdjustBox(
+                      label: 'Inicio',
+                      timeText: _fmt(_startMs),
+                      onMinus: () => _nudgeStart(-500),
+                      onPlus: () => _nudgeStart(500),
                     ),
                   ),
-                  child: Column(
-                    children: <Widget>[
-                      Text(
-                        selectedSecsLabel,
-                        style: const TextStyle(
-                          color: Color(0xFFFAF7F2),
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15,
-                        ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.terracotta.withValues(alpha: 0.22),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: theme.terracotta.withValues(alpha: 0.65),
                       ),
-                      const Text(
-                        'máx. 30 s',
-                        style: TextStyle(
-                          color: Color(0xFFE7C7B4),
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
+                    ),
+                    child: Column(
+                      children: <Widget>[
+                        Text(
+                          selectedSecsLabel,
+                          style: const TextStyle(
+                            color: Color(0xFFFAF7F2),
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                          ),
                         ),
-                      ),
-                    ],
+                        const Text(
+                          'máx. 30 s',
+                          style: TextStyle(
+                            color: Color(0xFFE7C7B4),
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _TimeAdjustBox(
-                    label: 'Fin',
-                    timeText: _fmt(_endMs),
-                    onMinus: () => _nudgeEnd(-500),
-                    onPlus: () => _nudgeEnd(500),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _TimeAdjustBox(
+                      label: 'Fin',
+                      timeText: _fmt(_endMs),
+                      onMinus: () => _nudgeEnd(-500),
+                      onPlus: () => _nudgeEnd(500),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
 
-          // Tira de película arrastrable
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final trackW = math.max(120.0, constraints.maxWidth);
-                final startRatio =
-                    _totalMs > 0 ? (_startMs / _totalMs).clamp(0.0, 1.0) : 0.0;
-                final endRatio =
-                    _totalMs > 0 ? (_endMs / _totalMs).clamp(0.0, 1.0) : 1.0;
-                final headRatio = _totalMs > 0
-                    ? (_playheadMs / _totalMs).clamp(0.0, 1.0)
-                    : 0.0;
+          if (!kIsWeb && _playerReady)
+            // Tira de película arrastrable
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final trackW = math.max(120.0, constraints.maxWidth);
+                  final startRatio = _totalMs > 0
+                      ? (_startMs / _totalMs).clamp(0.0, 1.0)
+                      : 0.0;
+                  final endRatio =
+                      _totalMs > 0 ? (_endMs / _totalMs).clamp(0.0, 1.0) : 1.0;
+                  final headRatio = _totalMs > 0
+                      ? (_playheadMs / _totalMs).clamp(0.0, 1.0)
+                      : 0.0;
 
-                final leftPx = startRatio * trackW;
-                final rightPx = endRatio * trackW;
-                final headPx = headRatio * trackW;
+                  final leftPx = startRatio * trackW;
+                  final rightPx = endRatio * trackW;
+                  final headPx = headRatio * trackW;
 
-                return GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onHorizontalDragStart: (details) {
-                    _dragInitStartMs = _startMs;
-                    _dragInitEndMs = _endMs;
-                    _dragInitDx = details.localPosition.dx;
-                    final x = details.localPosition.dx;
-                    if ((x - leftPx).abs() <= 24) {
-                      _dragMode = _TrimDragMode.start;
-                    } else if ((x - rightPx).abs() <= 24) {
-                      _dragMode = _TrimDragMode.end;
-                    } else if (x > leftPx && x < rightPx) {
-                      _dragMode = _TrimDragMode.window;
-                    } else {
-                      _dragMode = _TrimDragMode.none;
-                    }
-                  },
-                  onHorizontalDragUpdate: (details) {
-                    if (_dragMode == _TrimDragMode.none || trackW <= 0) return;
-                    final deltaRatio =
-                        (details.localPosition.dx - _dragInitDx) / trackW;
-                    final deltaMs = (deltaRatio * _totalMs).round();
-
-                    setState(() {
-                      if (_dragMode == _TrimDragMode.window) {
-                        final span = _dragInitEndMs - _dragInitStartMs;
-                        final ns = (_dragInitStartMs + deltaMs)
-                            .clamp(0, math.max(0, _totalMs - span))
-                            .toInt();
-                        _startMs = ns;
-                        _endMs = ns + span;
-                        _playheadMs = ns;
-                        _seekLive(ns);
-                      } else if (_dragMode == _TrimDragMode.start) {
-                        final ns = (_dragInitStartMs + deltaMs)
-                            .clamp(0, math.max(0, _dragInitEndMs - _minClipMs))
-                            .toInt();
-                        var ne = _dragInitEndMs;
-                        if (ne - ns > _maxClipMs) {
-                          ne = math.min(_totalMs, ns + _maxClipMs);
-                        }
-                        _startMs = ns;
-                        _endMs = ne;
-                        _playheadMs = ns;
-                        _seekLive(ns);
-                      } else if (_dragMode == _TrimDragMode.end) {
-                        final ne = (_dragInitEndMs + deltaMs)
-                            .clamp(_dragInitStartMs + _minClipMs, _totalMs)
-                            .toInt();
-                        var ns = _dragInitStartMs;
-                        if (ne - ns > _maxClipMs) {
-                          ns = math.max(0, ne - _maxClipMs);
-                        }
-                        _startMs = ns;
-                        _endMs = ne;
-                        _playheadMs = ne;
-                        _seekLive(ne);
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onHorizontalDragStart: (details) {
+                      _dragInitStartMs = _startMs;
+                      _dragInitEndMs = _endMs;
+                      _dragInitDx = details.localPosition.dx;
+                      final x = details.localPosition.dx;
+                      if ((x - leftPx).abs() <= 24) {
+                        _dragMode = _TrimDragMode.start;
+                      } else if ((x - rightPx).abs() <= 24) {
+                        _dragMode = _TrimDragMode.end;
+                      } else if (x > leftPx && x < rightPx) {
+                        _dragMode = _TrimDragMode.window;
+                      } else {
+                        _dragMode = _TrimDragMode.none;
                       }
-                    });
-                  },
-                  onHorizontalDragEnd: (_) {
-                    _dragMode = _TrimDragMode.none;
-                  },
-                  child: SizedBox(
-                    height: 62,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: <Widget>[
-                          if (_thumbs.isNotEmpty)
-                            Row(
-                              children: _thumbs.map((p) {
-                                return Expanded(
-                                  child: Image.file(
-                                    File(p),
-                                    height: 62,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) =>
-                                        const ColoredBox(
-                                            color: Color(0xFF2D231E)),
-                                  ),
-                                );
-                              }).toList(),
-                            )
-                          else
-                            const ColoredBox(color: Color(0xFF2D231E)),
+                    },
+                    onHorizontalDragUpdate: (details) {
+                      if (_dragMode == _TrimDragMode.none || trackW <= 0)
+                        return;
+                      final deltaRatio =
+                          (details.localPosition.dx - _dragInitDx) / trackW;
+                      final deltaMs = (deltaRatio * _totalMs).round();
 
-                          // Zonas descartadas a izquierda y derecha
-                          Positioned(
-                            left: 0,
-                            top: 0,
-                            bottom: 0,
-                            width: leftPx.clamp(0.0, trackW),
-                            child: ColoredBox(
-                              color: Colors.black.withValues(alpha: 0.66),
-                            ),
-                          ),
-                          Positioned(
-                            left: rightPx.clamp(0.0, trackW),
-                            right: 0,
-                            top: 0,
-                            bottom: 0,
-                            child: ColoredBox(
-                              color: Colors.black.withValues(alpha: 0.66),
-                            ),
-                          ),
+                      setState(() {
+                        if (_dragMode == _TrimDragMode.window) {
+                          final span = _dragInitEndMs - _dragInitStartMs;
+                          final ns = (_dragInitStartMs + deltaMs)
+                              .clamp(0, math.max(0, _totalMs - span))
+                              .toInt();
+                          _startMs = ns;
+                          _endMs = ns + span;
+                          _playheadMs = ns;
+                          _seekLive(ns);
+                        } else if (_dragMode == _TrimDragMode.start) {
+                          final ns = (_dragInitStartMs + deltaMs)
+                              .clamp(
+                                  0, math.max(0, _dragInitEndMs - _minClipMs))
+                              .toInt();
+                          var ne = _dragInitEndMs;
+                          if (ne - ns > _maxClipMs) {
+                            ne = math.min(_totalMs, ns + _maxClipMs);
+                          }
+                          _startMs = ns;
+                          _endMs = ne;
+                          _playheadMs = ns;
+                          _seekLive(ns);
+                        } else if (_dragMode == _TrimDragMode.end) {
+                          final ne = (_dragInitEndMs + deltaMs)
+                              .clamp(_dragInitStartMs + _minClipMs, _totalMs)
+                              .toInt();
+                          var ns = _dragInitStartMs;
+                          if (ne - ns > _maxClipMs) {
+                            ns = math.max(0, ne - _maxClipMs);
+                          }
+                          _startMs = ns;
+                          _endMs = ne;
+                          _playheadMs = ne;
+                          _seekLive(ne);
+                        }
+                      });
+                    },
+                    onHorizontalDragEnd: (_) {
+                      _dragMode = _TrimDragMode.none;
+                    },
+                    child: SizedBox(
+                      height: 62,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: <Widget>[
+                            if (_thumbs.isNotEmpty)
+                              Row(
+                                children: _thumbs.map((p) {
+                                  return Expanded(
+                                    child: Image.file(
+                                      File(p),
+                                      height: 62,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) =>
+                                          const ColoredBox(
+                                              color: Color(0xFF2D231E)),
+                                    ),
+                                  );
+                                }).toList(),
+                              )
+                            else
+                              const ColoredBox(color: Color(0xFF2D231E)),
 
-                          // Aguja de reproducción en vivo
-                          Positioned(
-                            left: (headPx - 1.5).clamp(0.0, trackW - 3),
-                            top: 4,
-                            bottom: 4,
-                            width: 3,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.94),
-                                borderRadius: BorderRadius.circular(3),
+                            // Zonas descartadas a izquierda y derecha
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: leftPx.clamp(0.0, trackW),
+                              child: ColoredBox(
+                                color: Colors.black.withValues(alpha: 0.66),
                               ),
                             ),
-                          ),
+                            Positioned(
+                              left: rightPx.clamp(0.0, trackW),
+                              right: 0,
+                              top: 0,
+                              bottom: 0,
+                              child: ColoredBox(
+                                color: Colors.black.withValues(alpha: 0.66),
+                              ),
+                            ),
 
-                          // Marco activo con manijas izquierda/derecha
-                          Positioned(
-                            left: leftPx.clamp(0.0, trackW),
-                            width: math.max(24.0, rightPx - leftPx),
-                            top: 0,
-                            bottom: 0,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: theme.terracotta,
-                                  width: 2.6,
+                            // Aguja de reproducción en vivo
+                            Positioned(
+                              left: (headPx - 1.5).clamp(0.0, trackW - 3),
+                              top: 4,
+                              bottom: 4,
+                              width: 3,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.94),
+                                  borderRadius: BorderRadius.circular(3),
                                 ),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: <Widget>[
-                                  Container(
-                                    width: 14,
-                                    height: double.infinity,
-                                    decoration: BoxDecoration(
-                                      color: theme.terracotta,
-                                      borderRadius:
-                                          const BorderRadius.horizontal(
-                                        left: Radius.circular(6),
-                                      ),
-                                    ),
-                                    child: const Icon(
-                                      Icons.drag_indicator_rounded,
-                                      size: 11,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                  Container(
-                                    width: 14,
-                                    height: double.infinity,
-                                    decoration: BoxDecoration(
-                                      color: theme.terracotta,
-                                      borderRadius:
-                                          const BorderRadius.horizontal(
-                                        right: Radius.circular(6),
-                                      ),
-                                    ),
-                                    child: const Icon(
-                                      Icons.drag_indicator_rounded,
-                                      size: 11,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ],
                               ),
                             ),
-                          ),
-                        ],
+
+                            // Marco activo con manijas izquierda/derecha
+                            Positioned(
+                              left: leftPx.clamp(0.0, trackW),
+                              width: math.max(24.0, rightPx - leftPx),
+                              top: 0,
+                              bottom: 0,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                    color: theme.terracotta,
+                                    width: 2.6,
+                                  ),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: <Widget>[
+                                    Container(
+                                      width: 14,
+                                      height: double.infinity,
+                                      decoration: BoxDecoration(
+                                        color: theme.terracotta,
+                                        borderRadius:
+                                            const BorderRadius.horizontal(
+                                          left: Radius.circular(6),
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        Icons.drag_indicator_rounded,
+                                        size: 11,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    Container(
+                                      width: 14,
+                                      height: double.infinity,
+                                      decoration: BoxDecoration(
+                                        color: theme.terracotta,
+                                        borderRadius:
+                                            const BorderRadius.horizontal(
+                                          right: Radius.circular(6),
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        Icons.drag_indicator_rounded,
+                                        size: 11,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
-          ),
 
           SafeArea(
             top: false,
@@ -693,7 +779,7 @@ class _RochyVideoTrimBodyState extends ConsumerState<_RochyVideoTrimBody> {
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: const StadiumBorder(),
                       ),
-                      onPressed: _saving ? null : _confirmTrim,
+                      onPressed: _saving || !_playerReady ? null : _confirmTrim,
                       icon: _saving
                           ? const SizedBox(
                               width: 16,
@@ -707,7 +793,9 @@ class _RochyVideoTrimBodyState extends ConsumerState<_RochyVideoTrimBody> {
                       label: Text(
                         _saving
                             ? 'Recortando video…'
-                            : 'Usar este clip ($selectedSecsLabel)',
+                            : kIsWeb
+                                ? 'Usar video completo'
+                                : 'Usar clip ($selectedSecsLabel)',
                       ),
                     ),
                   ),

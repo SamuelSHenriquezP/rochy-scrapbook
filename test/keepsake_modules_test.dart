@@ -94,6 +94,59 @@ void main() {
     expect(BentoNodeType.values, hasLength(25));
   });
 
+  testWidgets('gallery layout, order and framing save together',
+      (tester) async {
+    tester.view.physicalSize = const Size(430, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(bentoCanvasProvider.notifier);
+    await notifier.whenHydrated;
+    notifier
+        .updateCloudConfig(const FirebaseCoupleConfig(autoSyncEnabled: false));
+    notifier.createNotebook(name: 'Prueba', subtitle: '', startBlank: true);
+    const jpg =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/gc8AAAAASUVORK5CYII=';
+    final sources = ['$jpg#1', '$jpg#2', '$jpg#3', '$jpg#4'];
+    final sample = sampleKeepsakes().first.copyWith(
+        type: BentoNodeType.photoStrip,
+        payload: PhotoStripPayload(title: 'Galería', imageUrls: sources));
+    notifier.addNode(sample);
+    await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+            home: Scaffold(
+                body: Consumer(
+                    builder: (context, ref, _) => TextButton(
+                        onPressed: () => showNodeEditorSheet(context, ref,
+                            type: sample.type, existingNode: sample),
+                        child: const Text('Editar galería')))))));
+    await tester.tap(find.text('Editar galería'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Foto destacada'));
+    await tester.tap(find.text('Foto 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mostrar foto completa'));
+    final slider = tester.widget<Slider>(find.byType(Slider).first);
+    slider.onChanged!(.75);
+    await tester.pump();
+    await tester.tap(find.text('Aplicar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Bajar foto').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    final saved = container.read(bentoCanvasProvider).nodes.single.payload
+        as PhotoStripPayload;
+    final restored = PhotoStripPayload.fromJson(saved.toJson());
+    expect(restored.layoutMode, 'feature');
+    expect(
+        restored.imageUrls, [sources[1], sources[0], sources[2], sources[3]]);
+    expect(restored.frameAt(1).zoom, .75);
+    expect(restored.frameAt(1).contain, isTrue);
+  });
+
   test('disk persistence retains old cards alongside all three new modules',
       () async {
     final repo = LocalBentoRepository();

@@ -76,6 +76,17 @@ otorga una licencia de código abierto a este proyecto.
 
 ## Sincronización de fotos y videos
 
+En Android, sincronizar con conexión descarga automáticamente los archivos de
+Firebase que aparecen en tus cuadernos. También se guarda cada archivo al abrirlo
+por primera vez. Una vez descargados, las fotos y videos se abren desde el
+almacenamiento privado de la app sin gastar datos. La primera descarga y los
+enlaces a sitios externos necesitan conexión.
+
+La galería de cuatro fotos permite ajustar la distribución, el orden, el zoom y
+la posición de cada imagen en **Contenido**. Usa **Ver vista previa** para
+comprobar el resultado antes de guardar. En **Diseño y tamaño** puedes cambiar
+el ancho y la altura de la tarjeta en el cuaderno.
+
 Con la sincronización automática activada, adjuntar o editar un recuerdo
 programa su subida a Firebase Storage. Los fallos se reintentan mientras la app
 está abierta y conectada. La nube recibe la referencia al archivo subido;

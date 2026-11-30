@@ -1576,30 +1576,63 @@ class HabitChipsPayload extends BentoPayload {
 }
 
 @immutable
+class PhotoStripFrame {
+  const PhotoStripFrame(
+      {this.zoom = 1, this.x = 0, this.y = 0, this.contain = false});
+  final double zoom, x, y;
+  final bool contain;
+
+  PhotoStripFrame copyWith(
+          {double? zoom, double? x, double? y, bool? contain}) =>
+      PhotoStripFrame(
+          zoom: zoom ?? this.zoom,
+          x: x ?? this.x,
+          y: y ?? this.y,
+          contain: contain ?? this.contain);
+
+  Map<String, dynamic> toJson() =>
+      {'zoom': zoom, 'x': x, 'y': y, 'contain': contain};
+  factory PhotoStripFrame.fromJson(Map<String, dynamic> json) =>
+      PhotoStripFrame(
+        zoom: ((json['zoom'] as num?)?.toDouble() ?? 1).clamp(.5, 3).toDouble(),
+        x: ((json['x'] as num?)?.toDouble() ?? 0).clamp(-1, 1).toDouble(),
+        y: ((json['y'] as num?)?.toDouble() ?? 0).clamp(-1, 1).toDouble(),
+        contain: json['contain'] == true,
+      );
+}
+
+@immutable
 class PhotoStripPayload extends BentoPayload {
   const PhotoStripPayload({
     required this.title,
     required this.imageUrls,
     this.caption = '',
     this.layoutMode = 'collage',
+    this.frames = const [],
   });
 
   final String title;
   final List<String> imageUrls;
   final String caption;
   final String layoutMode;
+  final List<PhotoStripFrame> frames;
+
+  PhotoStripFrame frameAt(int index) =>
+      index < frames.length ? frames[index] : const PhotoStripFrame();
 
   PhotoStripPayload copyWith({
     String? title,
     List<String>? imageUrls,
     String? caption,
     String? layoutMode,
+    List<PhotoStripFrame>? frames,
   }) {
     return PhotoStripPayload(
       title: title ?? this.title,
       imageUrls: imageUrls ?? this.imageUrls,
       caption: caption ?? this.caption,
       layoutMode: layoutMode ?? this.layoutMode,
+      frames: frames ?? this.frames,
     );
   }
 
@@ -1609,6 +1642,8 @@ class PhotoStripPayload extends BentoPayload {
         'imageUrls': imageUrls,
         'caption': caption,
         'layoutMode': layoutMode,
+        if (frames.isNotEmpty)
+          'frames': frames.map((frame) => frame.toJson()).toList(),
       };
 
   factory PhotoStripPayload.fromJson(Map<String, dynamic> json) {
@@ -1618,6 +1653,12 @@ class PhotoStripPayload extends BentoPayload {
           List<String>.from(json['imageUrls'] as List<dynamic>? ?? const []),
       caption: json['caption'] as String? ?? '',
       layoutMode: json['layoutMode'] as String? ?? 'collage',
+      frames: (json['frames'] as List? ?? const [])
+          .whereType<Map<Object?, Object?>>()
+          .take(4)
+          .map((frame) =>
+              PhotoStripFrame.fromJson(Map<String, dynamic>.from(frame)))
+          .toList(),
     );
   }
 }

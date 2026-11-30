@@ -6,12 +6,14 @@ import 'rochy_account_service.dart';
 import 'rochy_cloud_sync_service.dart';
 import 'rochy_secure_api.dart';
 import 'rochy_secure_media_session.dart';
+import 'rochy_protected_media.dart';
 
 /// A document per notebook lets Firebase enforce private and view-only modes.
 /// The legacy room blob is never read by this client.
 class RochySecureSyncService extends RochyCloudSyncService {
-  RochySecureSyncService(this.account, {super.client});
+  RochySecureSyncService(this.account, {super.client, this.offlineMedia});
   final RochyAccountService account;
+  final RochyProtectedMedia? offlineMedia;
 
   Object? _canonical(Object? value) {
     if (value is Map) {
@@ -190,6 +192,7 @@ class RochySecureSyncService extends RochyCloudSyncService {
       people[person] = document?.data['avatarSource'] as String? ?? '';
     }
     final result = <RochyNotebook>[];
+    final offlineSources = <String>{...people.values};
     final deletedResult = <String>{...localDeletedIds};
     final acknowledged = <String>{};
     var added = 0, changed = 0;
@@ -288,6 +291,12 @@ class RochySecureSyncService extends RochyCloudSyncService {
       deletedResult.addAll(_deleted(remoteDoc));
       if (local == null) added += book.nodes.length;
       if (!canWrite) {
+        if (offlineMedia != null && !kIsWeb) {
+          await rewriteNotebookMedia(book, (source) async {
+            offlineSources.add(source);
+            return source;
+          });
+        }
         result.add(book);
         continue;
       }
@@ -305,8 +314,13 @@ class RochySecureSyncService extends RochyCloudSyncService {
             entity: book.entity.copyWith(coverImageUrl: ''), nodes: const []);
         targetDoc = await api.write(target, _data(envelope, {}), create: true);
       }
-      final cloudBook = await rewriteNotebookMedia(
-          book, (source) => media.upload(source, '$target/media'));
+      final cloudBook = await rewriteNotebookMedia(book, (source) async {
+        final uploaded = await media.upload(source, '$target/media');
+        if (RochyProtectedMedia.isProtected(uploaded)) {
+          offlineSources.add(uploaded);
+        }
+        return uploaded;
+      });
       final next = _data(cloudBook, deleted);
       final old = Map<String, dynamic>.from(targetDoc.data)
         ..remove('updatedAt');
@@ -336,6 +350,7 @@ class RochySecureSyncService extends RochyCloudSyncService {
                   ? await media.upload(source, '$target/media')
                   : source));
     }
+    offlineMedia?.saveForOffline(offlineSources, config);
     return CloudSyncResult(
         mergedLocalNotebooks: result,
         addedNodes: added,

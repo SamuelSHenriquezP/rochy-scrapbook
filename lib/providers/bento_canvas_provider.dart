@@ -2335,7 +2335,8 @@ class BentoCanvasNotifier extends Notifier<BentoCanvasState> {
       final duration =
           uri != null && ['http', 'https', 'data', 'blob'].contains(uri.scheme)
               ? await _audioPlayer!.setUrl(playbackPath, headers: headers)
-              : await _audioPlayer!.setFilePath(playbackPath);
+              : await _audioPlayer!.setFilePath(
+                  uri?.scheme == 'file' ? uri!.toFilePath() : playbackPath);
       final totalMs = duration?.inMilliseconds ?? 1;
       if (startProgress > 0 && duration != null) {
         await _audioPlayer!.seek(

@@ -40,6 +40,13 @@ class EditorialImage extends ConsumerWidget {
       return _OfflineSceneCanvas(scene: fallbackScene);
     }
 
+    if (imageUrl.startsWith('assets/')) {
+      return Image.asset(imageUrl,
+          fit: fit,
+          alignment: alignment,
+          errorBuilder: (_, __, ___) => const _UnavailableImage());
+    }
+
     if (imageUrl.startsWith('data:')) {
       try {
         return Image.memory(
@@ -139,12 +146,14 @@ class _UnavailableImage extends StatelessWidget {
   Widget build(BuildContext context) => const ColoredBox(
         color: Color(0xFFEFE8DF),
         child: Center(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.broken_image_outlined, color: Color(0xFF705E54)),
-          SizedBox(height: 6),
-          Text('Imagen no disponible',
-              style: TextStyle(fontSize: 12, color: Color(0xFF705E54))),
-        ])),
+            child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.broken_image_outlined, color: Color(0xFF705E54)),
+                  SizedBox(height: 6),
+                  Text('Imagen no disponible',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF705E54))),
+                ]))),
       );
 }
 

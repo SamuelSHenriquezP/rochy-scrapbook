@@ -58,8 +58,10 @@ class _PhotoStripCardWidgetState extends ConsumerState<PhotoStripCardWidget> {
     final bgColor = widget.theme.resolveNodeBackground(widget.node);
     final primaryInk = widget.theme.resolveNodePrimaryInk(widget.node);
     final secondaryInk = widget.theme.resolveNodeSecondaryInk(widget.node);
-    final images =
-        widget.payload.imageUrls.where((u) => u.trim().isNotEmpty).take(4).toList();
+    final images = widget.payload.imageUrls
+        .where((u) => u.trim().isNotEmpty)
+        .take(4)
+        .toList();
 
     return BentoCardShell(
       theme: widget.theme,
@@ -159,11 +161,9 @@ class _PhotoStripCardWidgetState extends ConsumerState<PhotoStripCardWidget> {
                                   itemCount: images.length,
                                   onPageChanged: (i) =>
                                       setState(() => _pageIndex = i),
-                                  itemBuilder: (context, idx) => EditorialImage(
-                                    imageUrl: images[idx],
-                                    fallbackScene:
-                                        EditorialFallbackScene.cafeSunlit,
-                                  ),
+                                  itemBuilder: (context, idx) => PhotoStripTile(
+                                      source: images[idx],
+                                      frame: widget.payload.frameAt(idx)),
                                 ),
                                 if (images.length > 1)
                                   Positioned(
@@ -173,9 +173,8 @@ class _PhotoStripCardWidgetState extends ConsumerState<PhotoStripCardWidget> {
                                     child: Row(
                                       mainAxisAlignment:
                                           MainAxisAlignment.center,
-                                      children:
-                                          List<Widget>.generate(images.length,
-                                              (i) {
+                                      children: List<Widget>.generate(
+                                          images.length, (i) {
                                         final active = i == _pageIndex;
                                         return AnimatedContainer(
                                           duration:
@@ -200,6 +199,7 @@ class _PhotoStripCardWidgetState extends ConsumerState<PhotoStripCardWidget> {
                             )
                           : _PhotoCollageGrid(
                               images: images,
+                              payload: widget.payload,
                               wide: constraints.maxWidth > 220,
                             ),
                 ),
@@ -221,92 +221,80 @@ class _PhotoStripCardWidgetState extends ConsumerState<PhotoStripCardWidget> {
   }
 }
 
+class PhotoStripTile extends StatelessWidget {
+  const PhotoStripTile({super.key, required this.source, required this.frame});
+  final String source;
+  final PhotoStripFrame frame;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: ColoredBox(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            child: Transform.translate(
+              offset: Offset(
+                  frame.x * box.maxWidth / 2, frame.y * box.maxHeight / 2),
+              child: Transform.scale(
+                scale: frame.zoom,
+                child: SizedBox.expand(
+                    child: EditorialImage(
+                  imageUrl: source,
+                  fallbackScene: EditorialFallbackScene.cafeSunlit,
+                  fit: frame.contain ? BoxFit.contain : BoxFit.cover,
+                )),
+              ),
+            ),
+          ),
+        );
+      });
+}
+
 class _PhotoCollageGrid extends StatelessWidget {
-  const _PhotoCollageGrid({
-    required this.images,
-    required this.wide,
-  });
-
+  const _PhotoCollageGrid(
+      {required this.images, required this.payload, required this.wide});
   final List<String> images;
+  final PhotoStripPayload payload;
   final bool wide;
-
-  Widget _tile(String url) => ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: EditorialImage(
-          imageUrl: url,
-          fallbackScene: EditorialFallbackScene.cafeSunlit,
-        ),
-      );
 
   @override
   Widget build(BuildContext context) {
-    const gap = 4.0;
-    if (images.length == 1) {
-      return _tile(images.first);
+    Widget tile(int i) =>
+        PhotoStripTile(source: images[i], frame: payload.frameAt(i));
+    Widget line(Axis direction, List<Widget> children) => Flex(
+          direction: direction,
+          spacing: 4,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children.map((child) => Expanded(child: child)).toList(),
+        );
+    Widget tiles(Axis direction, Iterable<int> indices) =>
+        line(direction, indices.map(tile).toList());
+    final indices = List.generate(images.length, (i) => i);
+    if (images.length == 1) return tile(0);
+    switch (payload.layoutMode) {
+      case 'rows':
+        return tiles(Axis.vertical, indices);
+      case 'columns':
+        return tiles(Axis.horizontal, indices);
+      case 'feature':
+        return line(wide ? Axis.horizontal : Axis.vertical, [
+          tile(0),
+          tiles(wide ? Axis.vertical : Axis.horizontal, indices.skip(1)),
+        ]);
     }
     if (images.length == 2) {
-      return wide
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Expanded(child: _tile(images[0])),
-                const SizedBox(width: gap),
-                Expanded(child: _tile(images[1])),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Expanded(child: _tile(images[0])),
-                const SizedBox(height: gap),
-                Expanded(child: _tile(images[1])),
-              ],
-            );
+      return tiles(wide ? Axis.horizontal : Axis.vertical, indices);
     }
     if (images.length == 3) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Expanded(child: _tile(images[0])),
-          const SizedBox(width: gap),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Expanded(child: _tile(images[1])),
-                const SizedBox(height: gap),
-                Expanded(child: _tile(images[2])),
-              ],
-            ),
-          ),
-        ],
-      );
+      return line(Axis.horizontal, [
+        tile(0),
+        tiles(Axis.vertical, [1, 2])
+      ]);
     }
-    return Column(
-      children: <Widget>[
-        Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Expanded(child: _tile(images[0])),
-              const SizedBox(width: gap),
-              Expanded(child: _tile(images[1])),
-            ],
-          ),
-        ),
-        const SizedBox(height: gap),
-        Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Expanded(child: _tile(images[2])),
-              const SizedBox(width: gap),
-              Expanded(child: _tile(images[3])),
-            ],
-          ),
-        ),
-      ],
-    );
+    return line(Axis.vertical, [
+      tiles(Axis.horizontal, [0, 1]),
+      tiles(Axis.horizontal, [2, 3])
+    ]);
   }
 }
 
@@ -369,6 +357,7 @@ class _PhotoStripModalState extends State<_PhotoStripModal> {
                     itemBuilder: (context, i) => EditorialImage(
                       imageUrl: widget.images[i],
                       fallbackScene: EditorialFallbackScene.cafeSunlit,
+                      fit: BoxFit.contain,
                     ),
                   ),
                   Positioned(
