@@ -1,7 +1,7 @@
 name: rochy
 description: "Rochy — Lienzo Bento Scrapbook editorial, táctil y offline-first."
 publish_to: "none"
-version: 1.0.6+7
+version: 1.0.7+8
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -52,3 +52,21 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icon/rochy_icon.png
+    - assets/card_fonts/
+  fonts:
+    - family: RochyPlayfair
+      fonts:
+        - asset: assets/card_fonts/Playfair.ttf
+        - asset: assets/card_fonts/Playfair-Italic.ttf
+          style: italic
+    - family: RochyCaveat
+      fonts:
+        - asset: assets/card_fonts/Caveat.ttf
+    - family: RochyJakarta
+      fonts:
+        - asset: assets/card_fonts/Jakarta.ttf
+    - family: RochySpaceMono
+      fonts:
+        - asset: assets/card_fonts/SpaceMono-Regular.ttf
+        - asset: assets/card_fonts/SpaceMono-Bold.ttf
+          weight: 700

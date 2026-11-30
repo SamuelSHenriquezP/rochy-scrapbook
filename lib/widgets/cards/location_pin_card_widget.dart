@@ -202,18 +202,17 @@ class LocationPinCardWidget extends ConsumerWidget {
                 color: secondaryInk,
               ),
               const SizedBox(width: 4),
-              Flexible(
-                child: Text(
+              Expanded(
+                child: BentoAlignedText(
                   payload.placeName,
+                  node: node,
                   maxLines: 2,
-                  softWrap: true,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: RochyTypography.metadata(
-                    secondaryInk,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: RochyTypography.resolveCardTitle(
+                      node.fontStyle, primaryInk,
+                      fontSize: 12 * node.titleScale,
+                      fontWeight:
+                          node.isTitleBold ? FontWeight.w700 : FontWeight.w400),
                 ),
               ),
             ],
@@ -224,74 +223,42 @@ class LocationPinCardWidget extends ConsumerWidget {
   }
 
   Widget _buildPolaroidPin(BuildContext context, WidgetRef ref) {
-    final isDimmed = relationHighlight == BentoRelationHighlight.dimmed;
-    final isHighlighted = relationHighlight == BentoRelationHighlight.selected ||
-        relationHighlight == BentoRelationHighlight.linked;
-
-    return AnimatedOpacity(
-      duration: const Duration(milliseconds: 280),
-      opacity: isDimmed ? 0.35 : 1.0,
-      child: Transform.rotate(
-        angle: payload.tiltAngle,
-        child: GestureDetector(
-          onTap: () => _openLocationSheet(context, ref),
-          onLongPress: () {
-            HapticFeedback.mediumImpact();
-            ref.read(bentoCanvasProvider.notifier).toggleNodeFocus(node.id);
-          },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 260),
-            padding: const EdgeInsets.fromLTRB(9, 9, 9, 10),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFDFBF7),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: isHighlighted
-                    ? theme.haloColor
-                    : const Color(0xFFE7DFD5),
-                width: isHighlighted ? 1.8 : 1.0,
-              ),
-              boxShadow: <BoxShadow>[
-                BoxShadow(
-                  color: const Color(0xFF2D1E16).withValues(alpha: 0.11),
-                  blurRadius: 16,
-                  offset: const Offset(2, 8),
-                ),
-                if (isHighlighted)
-                  BoxShadow(
-                    color: theme.haloColor.withValues(alpha: 0.36),
-                    blurRadius: 20,
-                    spreadRadius: 2,
-                  ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(3),
-                    child: EditorialImage(
-                      imageUrl: payload.imageUrl,
-                      fallbackScene: EditorialFallbackScene.handsSunday,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  payload.caption,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: RochyTypography.handwrittenTitle(
-                    const Color(0xFF2E221D),
-                    fontSize: 17.5,
-                  ),
-                ),
-              ],
-            ),
+    return Transform.rotate(
+      angle: payload.tiltAngle,
+      child: BentoCardShell(
+        theme: theme,
+        node: node,
+        backgroundColor: theme.resolveNodeBackground(node),
+        relationHighlight: relationHighlight,
+        showPaperGrain: showPaperGrain,
+        padding: const EdgeInsets.fromLTRB(9, 9, 9, 10),
+        onTap: () => _openLocationSheet(context, ref),
+        onLongPress: () =>
+            ref.read(bentoCanvasProvider.notifier).toggleNodeFocus(node.id),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(
+              child: ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: EditorialImage(
+                imageUrl: payload.imageUrl,
+                fallbackScene: EditorialFallbackScene.handsSunday),
+          )),
+          const SizedBox(height: 6),
+          BentoAlignedText(
+            payload.caption.trim().isEmpty
+                ? payload.placeName
+                : payload.caption,
+            node: node,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: RochyTypography.resolveCardTitle(
+                node.fontStyle, theme.resolveNodePrimaryInk(node),
+                fontSize: 14 * node.titleScale,
+                fontWeight:
+                    node.isTitleBold ? FontWeight.w700 : FontWeight.w400),
           ),
-        ),
+        ]),
       ),
     );
   }

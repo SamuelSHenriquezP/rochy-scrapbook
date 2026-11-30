@@ -120,11 +120,12 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(
+                      BentoAlignedText(
                         widget.payload.title,
                         maxLines: 2,
                         softWrap: true,
                         overflow: TextOverflow.ellipsis,
+                        node: widget.node,
                         style: RochyTypography.resolveCardTitle(
                           widget.node.fontStyle,
                           primaryInk,
@@ -165,8 +166,7 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
                         icon: AnimatedIcons.play_pause,
                         progress: _iconController,
                         size: 18,
-                        color:
-                            isPlaying ? const Color(0xFFFAF7F2) : primaryInk,
+                        color: isPlaying ? const Color(0xFFFAF7F2) : primaryInk,
                       ),
                     ),
                   ),
@@ -192,11 +192,11 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
                   ),
                 ),
                 const SizedBox(height: 10),
-                Text(
+                BentoAlignedText(
                   widget.payload.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
+                  node: widget.node,
                   style: RochyTypography.resolveCardTitle(
                     widget.node.fontStyle,
                     primaryInk,
@@ -321,9 +321,8 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
                           icon: AnimatedIcons.play_pause,
                           progress: _iconController,
                           size: 17,
-                          color: isPlaying
-                              ? const Color(0xFFFAF7F2)
-                              : primaryInk,
+                          color:
+                              isPlaying ? const Color(0xFFFAF7F2) : primaryInk,
                         ),
                       ),
                     ),
@@ -331,12 +330,11 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
                 ],
               ),
               const Spacer(),
-              Text(
+              BentoAlignedText(
                 widget.payload.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                textAlign:
-                    RochyTypography.toFlutterTextAlign(widget.node.textAlign),
+                node: widget.node,
                 style: RochyTypography.resolveCardTitle(
                   widget.node.fontStyle,
                   primaryInk,

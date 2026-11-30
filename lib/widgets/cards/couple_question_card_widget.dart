@@ -387,12 +387,13 @@ class CoupleQuestionCardWidget extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 7),
-              Text(
+              BentoAlignedText(
                 payload.question.trim().isNotEmpty
                     ? payload.question.trim()
                     : '¿Qué pregunta quieren hacerse hoy?',
                 maxLines: isCompact ? 2 : 3,
                 overflow: TextOverflow.ellipsis,
+                node: node,
                 style: RochyTypography.resolveCardTitle(
                   node.fontStyle,
                   primaryInk,

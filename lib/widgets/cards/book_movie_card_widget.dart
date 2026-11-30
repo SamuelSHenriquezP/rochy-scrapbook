@@ -282,11 +282,12 @@ class BookMovieCardWidget extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Text(
+              BentoAlignedText(
                 payload.title,
                 maxLines: compact ? 1 : 2,
                 softWrap: true,
                 overflow: TextOverflow.ellipsis,
+                node: node,
                 style: RochyTypography.resolveCardTitle(
                   node.fontStyle,
                   primaryInk,
@@ -306,7 +307,9 @@ class BookMovieCardWidget extends ConsumerWidget {
                   style: RochyTypography.metadata(secondaryInk, fontSize: 11),
                 ),
               ],
-              if (showNote && !compact && payload.personalNote.isNotEmpty) ...<Widget>[
+              if (showNote &&
+                  !compact &&
+                  payload.personalNote.isNotEmpty) ...<Widget>[
                 const SizedBox(height: 5),
                 Text(
                   payload.personalNote,

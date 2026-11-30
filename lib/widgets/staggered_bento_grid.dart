@@ -252,14 +252,16 @@ Widget buildPolymorphicBentoCard({
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(
             child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(node.displayTitle,
+                child: BentoAlignedText(node.displayTitle,
+                    node: node,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        color: theme.resolveNodePrimaryInk(node),
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13)))),
+                    style: RochyTypography.resolveCardTitle(
+                        node.fontStyle, theme.resolveNodePrimaryInk(node),
+                        fontWeight: node.isTitleBold
+                            ? FontWeight.w700
+                            : FontWeight.w400,
+                        fontSize: 13 * node.titleScale)))),
         Text(node.type.displayName,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -268,6 +270,59 @@ Widget buildPolymorphicBentoCard({
       ]),
     );
   });
+}
+
+double bentoTileHeight(BentoNode node, double colWidth) {
+  final extraRows = math.max(0, node.rowSpan - 5);
+  final extraHeight = extraRows * (colWidth * 0.44);
+  if (node.colSpan == 2) {
+    return math.max(
+        88.0,
+        switch (node.rowSpan) {
+          1 => colWidth * 0.56,
+          2 => colWidth * 1.08,
+          3 => colWidth * 1.54,
+          4 => colWidth * 1.98,
+          _ => colWidth * 2.42 + extraHeight,
+        });
+  }
+  return switch (node.type) {
+    BentoNodeType.locationPin => switch (node.rowSpan) {
+        1 => colWidth * 0.52,
+        2 => colWidth * 0.96,
+        3 => colWidth * 1.40,
+        4 => colWidth * 1.82,
+        _ => colWidth * 2.24 + extraHeight,
+      },
+    BentoNodeType.checkList || BentoNodeType.giftWish => switch (node.rowSpan) {
+        1 => colWidth * 0.66,
+        2 => colWidth * 1.06,
+        3 => colWidth * 1.48,
+        4 => colWidth * 1.90,
+        _ => colWidth * 2.32 + extraHeight,
+      },
+    BentoNodeType.quote => switch (node.rowSpan) {
+        1 => colWidth * 0.62,
+        2 => colWidth * 0.98,
+        3 => colWidth * 1.40,
+        4 => colWidth * 1.82,
+        _ => colWidth * 2.24 + extraHeight,
+      },
+    BentoNodeType.audioNote => switch (node.rowSpan) {
+        1 => colWidth * 0.64,
+        2 => colWidth * 0.96,
+        3 => colWidth * 1.40,
+        4 => colWidth * 1.82,
+        _ => colWidth * 2.24 + extraHeight,
+      },
+    _ => switch (node.rowSpan) {
+        1 => colWidth * 0.60,
+        2 => colWidth * 1.00,
+        3 => colWidth * 1.48,
+        4 => colWidth * 1.94,
+        _ => colWidth * 2.40 + extraHeight,
+      },
+  };
 }
 
 /// Lienzo Bento animado de 2 columnas con reflow y colapso suave ([AnimatedPositioned]),
@@ -338,60 +393,6 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
     }
   }
 
-  double _tileHeight(BentoNode node, double colWidth) {
-    final extraRows = math.max(0, node.rowSpan - 5);
-    final extraHeight = extraRows * (colWidth * 0.44);
-    if (node.colSpan == 2) {
-      return math.max(
-          88.0,
-          switch (node.rowSpan) {
-            1 => colWidth * 0.56,
-            2 => colWidth * 1.08,
-            3 => colWidth * 1.54,
-            4 => colWidth * 1.98,
-            _ => colWidth * 2.42 + extraHeight,
-          });
-    }
-    return switch (node.type) {
-      BentoNodeType.locationPin => switch (node.rowSpan) {
-          1 => colWidth * 0.52,
-          2 => colWidth * 0.96,
-          3 => colWidth * 1.40,
-          4 => colWidth * 1.82,
-          _ => colWidth * 2.24 + extraHeight,
-        },
-      BentoNodeType.checkList || BentoNodeType.giftWish => switch (
-            node.rowSpan) {
-          1 => colWidth * 0.66,
-          2 => colWidth * 1.06,
-          3 => colWidth * 1.48,
-          4 => colWidth * 1.90,
-          _ => colWidth * 2.32 + extraHeight,
-        },
-      BentoNodeType.quote => switch (node.rowSpan) {
-          1 => colWidth * 0.62,
-          2 => colWidth * 0.98,
-          3 => colWidth * 1.40,
-          4 => colWidth * 1.82,
-          _ => colWidth * 2.24 + extraHeight,
-        },
-      BentoNodeType.audioNote => switch (node.rowSpan) {
-          1 => colWidth * 0.64,
-          2 => colWidth * 0.96,
-          3 => colWidth * 1.40,
-          4 => colWidth * 1.82,
-          _ => colWidth * 2.24 + extraHeight,
-        },
-      _ => switch (node.rowSpan) {
-          1 => colWidth * 0.60,
-          2 => colWidth * 1.00,
-          3 => colWidth * 1.48,
-          4 => colWidth * 1.94,
-          _ => colWidth * 2.40 + extraHeight,
-        },
-    };
-  }
-
   ({Map<String, Rect> rects, double totalHeight}) _computeLayout(
     List<BentoNode> nodes,
     double totalWidth,
@@ -401,7 +402,7 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
     final rects = <String, Rect>{};
 
     for (final node in nodes) {
-      final h = _tileHeight(node, colWidth);
+      final h = bentoTileHeight(node, colWidth);
       if (node.colSpan == 2) {
         final top = math.max(colY[0], colY[1]);
         rects[node.id] = Rect.fromLTWH(0.0, top, totalWidth, h);

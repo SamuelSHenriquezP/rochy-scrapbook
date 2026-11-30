@@ -47,11 +47,12 @@ class GiftWishCardWidget extends ConsumerWidget {
                 Icon(Icons.card_giftcard_rounded, size: 16, color: primaryInk),
                 const SizedBox(width: 7),
                 Expanded(
-                  child: Text(
+                  child: BentoAlignedText(
                     payload.title,
                     maxLines: 2,
                     softWrap: true,
                     overflow: TextOverflow.ellipsis,
+                    node: node,
                     style: RochyTypography.resolveCardTitle(
                       node.fontStyle,
                       primaryInk,
@@ -76,9 +77,7 @@ class GiftWishCardWidget extends ConsumerWidget {
                   behavior: HitTestBehavior.opaque,
                   onTap: () {
                     HapticFeedback.selectionClick();
-                    ref
-                        .read(bentoCanvasProvider.notifier)
-                        .toggleGiftWishItem(
+                    ref.read(bentoCanvasProvider.notifier).toggleGiftWishItem(
                           node.id,
                           item.id,
                           index: index,

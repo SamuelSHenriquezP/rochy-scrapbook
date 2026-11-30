@@ -1,5 +1,3 @@
-import '../cards/photo_strip_card_widget.dart';
-import '../cards/bento_card_shell.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -11,6 +9,7 @@ import '../../providers/bento_canvas_provider.dart';
 import '../../services/location_service.dart';
 import '../../theme/rochy_theme.dart';
 import '../editorial_image.dart';
+import '../cards/photo_strip_card_widget.dart' show PhotoStripTile;
 import '../map_location_picker_sheet.dart';
 import '../rochy_color_picker.dart';
 import '../rochy_sketch_pad.dart';
@@ -35,6 +34,7 @@ Future<void> showNodeEditorSheet(
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    enableDrag: false,
     backgroundColor: Colors.transparent,
     builder: (sheetContext) {
       return DraggableScrollableSheet(
@@ -148,7 +148,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   late int _rating;
   late List<int> _paletteHexes;
   int _activePaletteIndex = 0;
-  bool _showCustomBgPicker = false;
+  int _designPage = 0;
+  int? _customTextColorHex;
   List<String> _stripImages = <String>[];
   String _stripLayout = 'collage';
   List<PhotoStripFrame> _stripFrames = [];
@@ -198,22 +199,6 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   String _lastInspectedMediaUrl = '';
   Timer? _linkInspectDebounce;
 
-  /// Paleta amplia curada de 12 tonos editoriales para personalizar cualquier tarjeta.
-  static const _customPaletteHexes = <int>[
-    0xFFF5F1EB, // Marfil
-    0xFFEFE8DF, // Arena
-    0xFFEAD4C4, // Durazno suave
-    0xFFA85338, // Terracota
-    0xFFC27255, // Arcilla tibia
-    0xFF5B6E58, // Salvia
-    0xFF7D9177, // Olivo claro
-    0xFF6B3D22, // Café tostado
-    0xFF382923, // Espresso oscuro
-    0xFF4F5D73, // Azul pizarra
-    0xFF8C6B75, // Malva apagado
-    0xFFD4A373, // Miel tostada
-  ];
-
   @override
   void initState() {
     super.initState();
@@ -224,11 +209,12 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     _colorTheme = existing?.colorTheme ?? _defaultColor(widget.type);
     _customBgColorHex = existing?.customBgColorHex;
     _useGradient = existing?.useGradient ?? false;
-    _borderRadius = existing?.borderRadius ?? 24.0;
+    _borderRadius = (existing?.borderRadius ?? 24.0).clamp(0.0, 36.0);
+    _customTextColorHex = existing?.customTextColorHex;
     _cardDesign = existing?.cardDesign ?? BentoCardDesign.editorial;
     _fontStyle = existing?.fontStyle ?? BentoFontStyle.editorialSerif;
     _textAlign = existing?.textAlign ?? BentoTextAlign.left;
-    _titleScale = existing?.titleScale ?? 1.0;
+    _titleScale = (existing?.titleScale ?? 1.0).clamp(.85, 1.25);
     _isTitleBold = existing?.isTitleBold ?? true;
     final canvas = ref.read(bentoCanvasProvider);
     _authorId = (existing?.authorId.isNotEmpty == true)
@@ -1007,7 +993,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       rowSpan: _rowSpan,
       colorTheme: _colorTheme,
       customBgColorHex: _customBgColorHex,
-      customTextColorHex: widget.existingNode?.customTextColorHex,
+      customTextColorHex: _customTextColorHex,
       useGradient: _useGradient,
       borderRadius: _borderRadius,
       cardDesign: _cardDesign,
@@ -1534,7 +1520,10 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   void _selectEditorStep(int step) {
     FocusScope.of(context).unfocus();
     if (widget.scrollController.hasClients) widget.scrollController.jumpTo(0);
-    setState(() => _step = step);
+    setState(() {
+      if (_step == 0 && step == 1) _showPreview = true;
+      _step = step;
+    });
   }
 
   Future<void> _editStripFrame(int index) async {
@@ -1611,6 +1600,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     );
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final previewNode = _buildDraftNode();
+    final showPaperGrain =
+        ref.watch(bentoCanvasProvider.select((s) => s.showPaperGrain));
 
     return Material(
       color: theme.canvasBackground,
@@ -1682,27 +1673,25 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                   borderRadius: BorderRadius.circular(24),
                   border: Border.all(color: theme.borderTint),
                 ),
-                child: Center(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 240),
-                    curve: Curves.easeOutCubic,
-                    width: _colSpan == 2 ? double.infinity : 156,
-                    height: _rowSpan == 1 ? 82 : 124,
-                    child: IgnorePointer(
-                      child: previewNode.payload is PhotoStripPayload
-                          ? PhotoStripCardWidget(
-                              node: previewNode,
-                              payload: previewNode.payload as PhotoStripPayload,
-                              theme: theme,
-                              relationHighlight: BentoRelationHighlight.normal)
-                          : buildPolymorphicBentoCard(
-                              node: previewNode,
-                              theme: theme,
-                              showPaperGrain: true,
-                            ),
+                child: LayoutBuilder(builder: (context, bounds) {
+                  final column =
+                      ((bounds.maxWidth.clamp(220.0, 540.0) - 10) / 2);
+                  final width =
+                      previewNode.colSpan == 2 ? column * 2 + 10 : column;
+                  return FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: SizedBox(
+                      width: width,
+                      height: bentoTileHeight(previewNode, column),
+                      child: IgnorePointer(
+                          child: buildPolymorphicBentoCard(
+                        node: previewNode,
+                        theme: theme,
+                        showPaperGrain: showPaperGrain,
+                      )),
                     ),
-                  ),
-                ),
+                  );
+                }),
               ),
             ),
 
@@ -1740,6 +1729,11 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             ),
           ),
 
+          if (_step == 1)
+            Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: _designTabs()),
+
           // Contenido por partes con transición animada
           Expanded(
             child: ListView(
@@ -1755,6 +1749,11 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                           children: <Widget>[
                             ..._buildStep1ContentFields(theme),
                             _buildCoupleMetaControls(theme),
+                            _field(
+                                'Etiquetas para Moments (separadas por coma)',
+                                _tagsCtrl,
+                                'Ej. viajes, favoritos',
+                                theme),
                           ],
                         )
                       : Column(
@@ -3494,259 +3493,240 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     );
   }
 
-  List<Widget> _buildStep2DesignControls(RochyThemeData theme) {
-    final activeColorHex =
-        _customBgColorHex ?? theme.cardSurface(_colorTheme).toARGB32();
+  Future<void> _chooseDesignColor(RochyThemeData theme,
+      {required bool ink}) async {
+    final node = _buildDraftNode();
+    var color = ink
+        ? theme.resolveNodePrimaryInk(node)
+        : theme.resolveNodeBackground(node);
+    final chosen = await showDialog<Color>(
+        context: context,
+        builder: (context) {
+          return StatefulBuilder(
+              builder: (context, refresh) => AlertDialog(
+                    title: Text(ink ? 'Color del texto' : 'Color del fondo'),
+                    scrollable: true,
+                    content: SizedBox(
+                        width: 360,
+                        child: RochyColorPickerBox(
+                          color: color,
+                          theme: theme,
+                          squareHeight: 150,
+                          onColorChanged: (next) => refresh(() => color = next),
+                        )),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('Cancelar')),
+                      FilledButton(
+                          onPressed: () => Navigator.pop(context, color),
+                          child: const Text('Aplicar')),
+                    ],
+                  ));
+        });
+    if (!mounted || chosen == null) return;
+    setState(() {
+      if (ink) {
+        _customTextColorHex = chosen.toARGB32();
+      } else {
+        _customBgColorHex = chosen.toARGB32();
+      }
+    });
+  }
 
-    return <Widget>[
-      _sectionLabel('Tamaño en el cuaderno', theme),
-      Wrap(spacing: 8, children: [
-        for (final width in [1, 2])
+  void _resetAppearance() {
+    setState(() {
+      _colorTheme = BentoColorTheme.ivory;
+      _customBgColorHex = null;
+      _customTextColorHex = null;
+      _cardDesign = BentoCardDesign.editorial;
+      _fontStyle = BentoFontStyle.editorialSerif;
+      _textAlign = BentoTextAlign.left;
+      _isTitleBold = true;
+      _useGradient = false;
+      _borderRadius = 24;
+      _titleScale = 1;
+    });
+  }
+
+  Widget _designTabs() => Wrap(spacing: 8, runSpacing: 4, children: [
+        for (final (index, label, icon) in const [
+          (0, 'Colores', Icons.palette_outlined),
+          (1, 'Tipografía', Icons.text_fields),
+          (2, 'Acabado', Icons.dashboard_customize_outlined),
+        ])
           ChoiceChip(
-              label: Text(width == 1 ? 'Medio ancho' : 'Ancho completo'),
-              selected: _colSpan == width,
-              onSelected: (_) => setState(() {
-                    _manualSize = true;
-                    _colSpan = width;
-                  })),
-      ]),
-      Wrap(spacing: 8, children: [
-        for (final height in [1, 2, 3, 4, 5])
-          ChoiceChip(
-              label: Text(const [
-                'Baja',
-                'Media',
-                'Alta',
-                'Muy alta',
-                'Máxima'
-              ][height - 1]),
-              selected: _rowSpan == height,
-              onSelected: (_) => setState(() {
-                    _manualSize = true;
-                    _rowSpan = height;
-                  })),
-      ]),
+              avatar: Icon(icon, size: 17),
+              label: Text(label),
+              selected: _designPage == index,
+              onSelected: (_) {
+                if (widget.scrollController.hasClients) {
+                  widget.scrollController.jumpTo(0);
+                }
+                setState(() => _designPage = index);
+              }),
+      ]);
+
+  List<Widget> _buildStep2DesignControls(RochyThemeData theme) {
+    final node = _buildDraftNode();
+    final background = theme.resolveNodeBackground(node);
+    final foreground = theme.resolveNodePrimaryInk(node);
+    final fullMedia = widget.type == BentoNodeType.photoHero ||
+        widget.type == BentoNodeType.videoMemory;
+    return [
       const SizedBox(height: 12),
-      _sectionLabel('Paleta y color de fondo', theme),
-      Wrap(
-        spacing: 10,
-        runSpacing: 10,
-        children: _customPaletteHexes.map((hex) {
-          final isSelected = activeColorHex == hex;
-          return GestureDetector(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              setState(() => _customBgColorHex = hex);
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: Color(hex),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: isSelected
-                      ? theme.brandAccent
-                      : Colors.black.withValues(alpha: 0.14),
-                  width: isSelected ? 2.6 : 1.0,
-                ),
-                boxShadow: isSelected
-                    ? <BoxShadow>[
-                        BoxShadow(
-                          color: theme.brandAccent.withValues(alpha: 0.35),
-                          blurRadius: 10,
-                        ),
-                      ]
-                    : null,
-              ),
-              child: isSelected
-                  ? Icon(
-                      Icons.check_rounded,
-                      size: 17,
-                      color: Color(hex).computeLuminance() < 0.38
-                          ? const Color(0xFFFAF7F2)
-                          : theme.inkPrimary,
-                    )
-                  : null,
+      if (_designPage == 0) ...[
+        _sectionLabel(fullMedia ? 'Color del marco' : 'Color de fondo', theme),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final tone in BentoColorTheme.values)
+            ChoiceChip(
+              avatar: CircleAvatar(backgroundColor: theme.cardSurface(tone)),
+              label: Text(tone.label),
+              selected: _customBgColorHex == null && _colorTheme == tone,
+              onSelected: (_) => setState(() {
+                _colorTheme = tone;
+                _customBgColorHex = null;
+              }),
             ),
-          );
-        }).toList()
-          ..add(
-            GestureDetector(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() => _showCustomBgPicker = !_showCustomBgPicker);
-              },
-              child: Container(
-                height: 36,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: _showCustomBgPicker
-                      ? theme.brandAccent.withValues(alpha: 0.14)
-                      : theme.ivorySurface,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: _showCustomBgPicker
-                        ? theme.brandAccent
-                        : theme.borderTint,
-                    width: _showCustomBgPicker ? 1.8 : 1.0,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Container(
-                      width: 18,
-                      height: 18,
-                      decoration: const BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: SweepGradient(
-                          colors: <Color>[
-                            Color(0xFFFF0000),
-                            Color(0xFFFFFF00),
-                            Color(0xFF00FF00),
-                            Color(0xFF00FFFF),
-                            Color(0xFF0000FF),
-                            Color(0xFFFF00FF),
-                            Color(0xFFFF0000),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Color libre',
-                      style: RochyTypography.metadata(
-                        _showCustomBgPicker
-                            ? theme.brandAccent
-                            : theme.inkPrimary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-      ),
-      if (_showCustomBgPicker) ...<Widget>[
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: theme.ivorySurface,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: theme.borderTint),
-          ),
-          child: RochyColorPickerBox(
-            color: Color(activeColorHex),
+        ]),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          OutlinedButton.icon(
+              onPressed: () => _chooseDesignColor(theme, ink: false),
+              icon: Icon(Icons.circle, color: background),
+              label: const Text('Color personalizado')),
+          if (_customBgColorHex != null)
+            TextButton(
+                onPressed: () => setState(() => _customBgColorHex = null),
+                child: const Text('Volver a la paleta')),
+        ]),
+        const SizedBox(height: 12),
+        _sectionLabel('Color del texto', theme),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          ChoiceChip(
+              label: const Text('Automático'),
+              selected: _customTextColorHex == null,
+              onSelected: (_) => setState(() => _customTextColorHex = null)),
+          OutlinedButton.icon(
+              onPressed: () => _chooseDesignColor(theme, ink: true),
+              icon: Icon(Icons.format_color_text, color: foreground),
+              label: const Text('Elegir color')),
+        ]),
+        if (!fullMedia &&
+            _customTextColorHex != null &&
+            RochyThemeData.contrastRatio(foreground, background) < 4.5)
+          Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                  'Este color puede ser difícil de leer sobre el fondo.',
+                  style: TextStyle(color: theme.inkSecondary))),
+        const SizedBox(height: 12),
+        _editorialSwitchTile(
+            title: 'Fondo degradado',
+            value: _useGradient,
             theme: theme,
-            squareHeight: 165,
-            onColorChanged: (c) =>
-                setState(() => _customBgColorHex = c.toARGB32()),
-          ),
-        ),
+            onChanged: (value) => setState(() => _useGradient = value)),
+      ],
+      if (_designPage == 1) ...[
+        _sectionLabel('Fuente del título', theme),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final font in BentoFontStyle.values)
+            ChoiceChip(
+              label: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text('Aa',
+                    style: RochyTypography.resolveCardTitle(
+                        font, theme.inkPrimary,
+                        fontSize: 24,
+                        fontWeight:
+                            _isTitleBold ? FontWeight.w700 : FontWeight.w400)),
+                Text(font.label),
+              ]),
+              selected: _fontStyle == font,
+              onSelected: (_) => setState(() => _fontStyle = font),
+            ),
+        ]),
+        const SizedBox(height: 14),
+        _sectionLabel('Alineación del título', theme),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          for (final alignment in BentoTextAlign.values)
+            ChoiceChip(
+                avatar: Icon(
+                    switch (alignment) {
+                      BentoTextAlign.left => Icons.format_align_left,
+                      BentoTextAlign.center => Icons.format_align_center,
+                      BentoTextAlign.right => Icons.format_align_right,
+                    },
+                    size: 17),
+                label: Text(alignment.label),
+                selected: _textAlign == alignment,
+                onSelected: (_) => setState(() => _textAlign = alignment)),
+        ]),
+        const SizedBox(height: 10),
+        _editorialSwitchTile(
+            title: 'Título en negrita',
+            value: _isTitleBold,
+            theme: theme,
+            onChanged: (value) => setState(() => _isTitleBold = value)),
+        _sectionLabel(
+            'Tamaño del título ${(_titleScale * 100).round()} %', theme),
+        Slider(
+            value: _titleScale,
+            min: .85,
+            max: 1.25,
+            divisions: 8,
+            label: '${(_titleScale * 100).round()} %',
+            onChanged: (value) => setState(() => _titleScale = value)),
+      ],
+      if (_designPage == 2) ...[
+        _sectionLabel('Acabado de la tarjeta', theme),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          for (final finish in BentoCardDesign.values)
+            ChoiceChip(
+                label: Text(finish.label),
+                selected: _cardDesign == finish,
+                onSelected: (_) => setState(() => _cardDesign = finish)),
+        ]),
+        _sectionLabel('Esquinas ${_borderRadius.round()} px', theme),
+        Slider(
+            value: _borderRadius,
+            min: 0,
+            max: 36,
+            label: '${_borderRadius.round()} px',
+            onChanged: (value) => setState(() => _borderRadius = value)),
+        _sectionLabel('Ancho en el cuaderno', theme),
+        Wrap(spacing: 8, children: [
+          for (final width in [1, 2])
+            ChoiceChip(
+                label: Text(width == 1 ? 'Medio ancho' : 'Ancho completo'),
+                selected: _colSpan == width,
+                onSelected: (_) => setState(() {
+                      _manualSize = true;
+                      _colSpan = width;
+                    })),
+        ]),
+        _sectionLabel('Altura en el cuaderno', theme),
+        Wrap(spacing: 8, children: [
+          for (final height in [1, 2, 3, 4, 5])
+            ChoiceChip(
+                label: Text(const [
+                  'Baja',
+                  'Media',
+                  'Alta',
+                  'Muy alta',
+                  'Máxima'
+                ][height - 1]),
+                selected: _rowSpan == height,
+                onSelected: (_) => setState(() {
+                      _manualSize = true;
+                      _rowSpan = height;
+                    })),
+        ]),
       ],
       const SizedBox(height: 12),
-      _editorialSwitchTile(
-        title: 'Degradado orgánico sutil',
-        value: _useGradient,
-        theme: theme,
-        onChanged: (v) => setState(() => _useGradient = v),
-      ),
-      const SizedBox(height: 12),
-      _sectionLabel('Acabado del diseño', theme),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: BentoCardDesign.values.map((d) {
-          return _WarmChoicePill(
-            label: d.label,
-            selected: _cardDesign == d,
-            theme: theme,
-            onTap: () => setState(() => _cardDesign = d),
-          );
-        }).toList(),
-      ),
-      const SizedBox(height: 16),
-      _sectionLabel('Tipografía', theme),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: BentoFontStyle.values.map((f) {
-          return _WarmChoicePill(
-            label: f.label,
-            selected: _fontStyle == f,
-            theme: theme,
-            onTap: () => setState(() => _fontStyle = f),
-          );
-        }).toList(),
-      ),
-      const SizedBox(height: 14),
-      _sectionLabel('Alineación y peso', theme),
-      Row(
-        children: <Widget>[
-          for (final align in BentoTextAlign.values) ...<Widget>[
-            Expanded(
-              child: _WarmChoicePill(
-                label: align.label,
-                selected: _textAlign == align,
-                theme: theme,
-                onTap: () => setState(() => _textAlign = align),
-              ),
-            ),
-            const SizedBox(width: 6),
-          ],
-          _WarmChoicePill(
-            label: 'Negrita',
-            selected: _isTitleBold,
-            theme: theme,
-            onTap: () => setState(() => _isTitleBold = !_isTitleBold),
-          ),
-        ],
-      ),
-      const SizedBox(height: 14),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: <Widget>[
-          _sectionLabel('Esquinas curvas', theme),
-          Text(
-            '${_borderRadius.round()} px',
-            style: RochyTypography.metadata(theme.brandAccent, fontSize: 12),
-          ),
-        ],
-      ),
-      Slider(
-        value: _borderRadius,
-        min: 10,
-        max: 34,
-        activeColor: theme.brandAccent,
-        inactiveColor: theme.sandSurface,
-        onChanged: (v) => setState(() => _borderRadius = v),
-      ),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: <Widget>[
-          _sectionLabel('Escala de título', theme),
-          Text(
-            '${(_titleScale * 100).round()}%',
-            style: RochyTypography.metadata(theme.brandAccent, fontSize: 12),
-          ),
-        ],
-      ),
-      Slider(
-        value: _titleScale,
-        min: 0.85,
-        max: 1.25,
-        activeColor: theme.brandAccent,
-        inactiveColor: theme.sandSurface,
-        onChanged: (v) => setState(() => _titleScale = v),
-      ),
-      const SizedBox(height: 8),
-      _field('Etiquetas para Moments (separadas por coma)', _tagsCtrl,
-          'Ej. café, viajes, favorito', theme),
+      TextButton.icon(
+          onPressed: _resetAppearance,
+          icon: const Icon(Icons.restart_alt),
+          label: const Text('Restablecer apariencia')),
     ];
   }
 
@@ -4035,20 +4015,16 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: theme.borderTint),
       ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Text(
-              title,
-              style: RochyTypography.sansTitle(theme.inkPrimary, fontSize: 13),
-            ),
-          ),
-          Switch.adaptive(
-            value: value,
-            activeTrackColor: theme.brandAccent,
-            onChanged: onChanged,
-          ),
-        ],
+      child: Material(
+        type: MaterialType.transparency,
+        child: SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: Text(title,
+              style: RochyTypography.sansTitle(theme.inkPrimary, fontSize: 13)),
+          value: value,
+          activeTrackColor: theme.brandAccent,
+          onChanged: onChanged,
+        ),
       ),
     );
   }

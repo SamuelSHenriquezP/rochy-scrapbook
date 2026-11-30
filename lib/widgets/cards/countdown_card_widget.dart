@@ -96,11 +96,12 @@ class CountdownCardWidget extends ConsumerWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(
+                      BentoAlignedText(
                         payload.title,
                         maxLines: 2,
                         softWrap: true,
                         overflow: TextOverflow.ellipsis,
+                        node: node,
                         style: RochyTypography.resolveCardTitle(
                           node.fontStyle,
                           primaryInk,
@@ -163,10 +164,11 @@ class CountdownCardWidget extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 4),
-              Text(
+              BentoAlignedText(
                 payload.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
+                node: node,
                 style: RochyTypography.resolveCardTitle(
                   node.fontStyle,
                   primaryInk,

@@ -196,11 +196,12 @@ class PlanTicketCardWidget extends ConsumerWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(
+                      BentoAlignedText(
                         payload.title,
                         maxLines: 2,
                         softWrap: true,
                         overflow: TextOverflow.ellipsis,
+                        node: node,
                         style: RochyTypography.resolveCardTitle(
                           node.fontStyle,
                           primaryInk,
@@ -282,11 +283,11 @@ class PlanTicketCardWidget extends ConsumerWidget {
                 ),
               ),
               const Spacer(),
-              Text(
+              BentoAlignedText(
                 payload.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                textAlign: RochyTypography.toFlutterTextAlign(node.textAlign),
+                node: node,
                 style: RochyTypography.resolveCardTitle(
                   node.fontStyle,
                   primaryInk,

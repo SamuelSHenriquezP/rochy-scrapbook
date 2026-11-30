@@ -86,13 +86,11 @@ class _PhotoStripCardWidgetState extends ConsumerState<PhotoStripCardWidget> {
                 Row(
                   children: <Widget>[
                     Expanded(
-                      child: Text(
+                      child: BentoAlignedText(
                         widget.payload.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        textAlign: RochyTypography.toFlutterTextAlign(
-                          widget.node.textAlign,
-                        ),
+                        node: widget.node,
                         style: RochyTypography.resolveCardTitle(
                           widget.node.fontStyle,
                           primaryInk,

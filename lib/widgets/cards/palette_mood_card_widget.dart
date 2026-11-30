@@ -40,8 +40,9 @@ class PaletteMoodCardWidget extends ConsumerWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final isTiny = constraints.maxHeight < 102;
-          final isTallGrid = constraints.maxHeight > constraints.maxWidth * 1.12 &&
-              payload.swatchHexes.length >= 4;
+          final isTallGrid =
+              constraints.maxHeight > constraints.maxWidth * 1.12 &&
+                  payload.swatchHexes.length >= 4;
           final swatches = payload.swatchHexes.take(5).toList();
 
           Widget swatchBox(int hex, {double radius = 13}) {
@@ -117,13 +118,12 @@ class PaletteMoodCardWidget extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               if (payload.title.isNotEmpty) ...<Widget>[
-                Text(
+                BentoAlignedText(
                   payload.title,
-                  textAlign:
-                      RochyTypography.toFlutterTextAlign(node.textAlign),
                   maxLines: isTiny ? 1 : 2,
                   softWrap: true,
                   overflow: TextOverflow.ellipsis,
+                  node: node,
                   style: RochyTypography.resolveCardTitle(
                     node.fontStyle,
                     primaryInk,

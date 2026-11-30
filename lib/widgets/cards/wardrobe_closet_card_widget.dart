@@ -88,8 +88,9 @@ class _WardrobeClosetCardWidgetState
     double tilt = 0.0,
   }) {
     final resolvedSize = widget.payload.resolveSizeFor(item);
-    final catColor =
-        hideGiftSecret ? widget.theme.terracotta : _categoryColor(item.category);
+    final catColor = hideGiftSecret
+        ? widget.theme.terracotta
+        : _categoryColor(item.category);
     final catLabel =
         hideGiftSecret ? 'Sorpresa' : _categoryLabel(item.category);
     final captionLine = hideGiftSecret
@@ -258,7 +259,8 @@ class _WardrobeClosetCardWidgetState
       child: LayoutBuilder(
         builder: (context, constraints) {
           final w = constraints.maxWidth;
-          final h = constraints.hasBoundedHeight ? constraints.maxHeight : 180.0;
+          final h =
+              constraints.hasBoundedHeight ? constraints.maxHeight : 180.0;
           final isClosetRack = w >= 205 || h >= 185;
           final isCompact = h < 125;
 
@@ -278,10 +280,11 @@ class _WardrobeClosetCardWidgetState
                     children: <Widget>[
                       if (hasTitle)
                         Expanded(
-                          child: Text(
+                          child: BentoAlignedText(
                             widget.payload.title.trim(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
+                            node: widget.node,
                             style: RochyTypography.resolveCardTitle(
                               widget.node.fontStyle,
                               primaryInk,
@@ -734,15 +737,14 @@ class _WardrobeClosetModalState extends ConsumerState<_WardrobeClosetModal> {
                             selected ? theme.brandAccent : theme.ivorySurface,
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(
-                          color: selected
-                              ? theme.brandAccent
-                              : theme.borderTint,
+                          color:
+                              selected ? theme.brandAccent : theme.borderTint,
                         ),
                         boxShadow: selected
                             ? <BoxShadow>[
                                 BoxShadow(
-                                  color: theme.brandAccent
-                                      .withValues(alpha: 0.28),
+                                  color:
+                                      theme.brandAccent.withValues(alpha: 0.28),
                                   blurRadius: 10,
                                   offset: const Offset(0, 4),
                                 ),
@@ -932,7 +934,8 @@ class _WardrobeClosetModalState extends ConsumerState<_WardrobeClosetModal> {
                                     width: 64,
                                     height: 64,
                                     decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.80),
+                                      color:
+                                          Colors.white.withValues(alpha: 0.80),
                                       shape: BoxShape.circle,
                                       border: Border.all(
                                         color: theme.terracotta
@@ -983,7 +986,8 @@ class _WardrobeClosetModalState extends ConsumerState<_WardrobeClosetModal> {
                                     width: 60,
                                     height: 60,
                                     decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.72),
+                                      color:
+                                          Colors.white.withValues(alpha: 0.72),
                                       shape: BoxShape.circle,
                                       border: Border.all(
                                         color: theme.brandAccent
@@ -1151,7 +1155,9 @@ class _WardrobeClosetModalState extends ConsumerState<_WardrobeClosetModal> {
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
-                          item.gifted ? 'Ya se lo di ✓' : 'Marcar como regalado',
+                          item.gifted
+                              ? 'Ya se lo di ✓'
+                              : 'Marcar como regalado',
                           style: RochyTypography.metadata(
                             item.gifted ? Colors.white : theme.brandAccent,
                             fontSize: 10.5,
@@ -1207,7 +1213,8 @@ class _PolaroidDeckCarousel extends StatefulWidget {
 }
 
 class _PolaroidDeckCarouselState extends State<_PolaroidDeckCarousel> {
-  late final PageController _controller = PageController(viewportFraction: 0.72);
+  late final PageController _controller =
+      PageController(viewportFraction: 0.72);
   int _activePage = 0;
 
   @override

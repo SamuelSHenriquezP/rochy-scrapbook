@@ -147,6 +147,89 @@ void main() {
     expect(restored.frameAt(1).contain, isTrue);
   });
 
+  testWidgets(
+      'module design preview and saved card use the selected appearance',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(bentoCanvasProvider.notifier);
+    await notifier.whenHydrated;
+    notifier
+        .updateCloudConfig(const FirebaseCoupleConfig(autoSyncEnabled: false));
+    notifier.createNotebook(name: 'Prueba', subtitle: '', startBlank: true);
+    final sample = sampleKeepsakes().first;
+    notifier.addNode(sample);
+    await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+            home: Scaffold(
+                body: Consumer(
+                    builder: (context, ref, _) => Column(children: [
+                          TextButton(
+                              onPressed: () => showNodeEditorSheet(context, ref,
+                                  type: sample.type, existingNode: sample),
+                              child: const Text('Personalizar módulo')),
+                          SizedBox(
+                              width: 340,
+                              height: 240,
+                              child: KeepsakeCardWidget(
+                                  node: ref
+                                      .watch(bentoCanvasProvider)
+                                      .nodes
+                                      .single,
+                                  theme: ref.watch(activeRochyThemeProvider),
+                                  relationHighlight:
+                                      BentoRelationHighlight.normal)),
+                        ]))))));
+    await tester.tap(find.text('Personalizar módulo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Diseño y tamaño'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Terracota'));
+    await tester.tap(find.text('Terracota'));
+    await tester.pumpAndSettle();
+    await Scrollable.ensureVisible(tester.element(find.text('Elegir color')),
+        alignment: .5);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Elegir color'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Aplicar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tipografía'));
+    await tester.pumpAndSettle();
+    for (final label in ['Manuscrita', 'Derecha']) {
+      final chip = find.ancestor(
+          of: find.text(label), matching: find.byType(ChoiceChip));
+      await Scrollable.ensureVisible(tester.element(chip), alignment: .5);
+      await tester.pumpAndSettle();
+      await tester.tap(chip.hitTestable());
+      await tester.pumpAndSettle();
+    }
+    await Scrollable.ensureVisible(
+        tester.element(find.text('Título en negrita')),
+        alignment: .5);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Título en negrita'));
+    await tester.pumpAndSettle();
+    Text styledTitle() =>
+        tester.widget<Text>(find.text(sample.displayTitle).last);
+    expect(styledTitle().style!.fontFamily, 'RochyCaveat');
+    expect(styledTitle().style!.fontWeight, FontWeight.w500);
+    expect(styledTitle().textAlign, TextAlign.right);
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    final saved = container.read(bentoCanvasProvider).nodes.single;
+    expect(saved.colorTheme, BentoColorTheme.terracotta);
+    expect(saved.customBgColorHex, isNull);
+    expect(saved.customTextColorHex, isNotNull);
+    expect(styledTitle().style!.color, Color(saved.customTextColorHex!));
+    expect(styledTitle().style!.fontFamily, 'RochyCaveat');
+    expect(styledTitle().textAlign, TextAlign.right);
+  });
+
   test('disk persistence retains old cards alongside all three new modules',
       () async {
     final repo = LocalBentoRepository();

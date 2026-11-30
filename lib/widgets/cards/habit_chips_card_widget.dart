@@ -40,10 +40,11 @@ class HabitChipsCardWidget extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(
+          BentoAlignedText(
             payload.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+            node: node,
             style: RochyTypography.resolveCardTitle(
               node.fontStyle,
               primaryInk,

@@ -83,9 +83,15 @@ class _PhotoHeroCardWidgetState extends ConsumerState<PhotoHeroCardWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final titleInk = Color(widget.node.customTextColorHex ?? 0xFFFAF7F2);
+    final scrim = titleInk.computeLuminance() < .22
+        ? const Color(0xFFFAF7F2)
+        : const Color(0xFF1A110C);
+
     return BentoCardShell(
       theme: widget.theme,
       node: widget.node,
+      mediaFrame: true,
       backgroundColor: widget.theme.resolveNodeBackground(widget.node),
       relationHighlight: widget.relationHighlight,
       showPaperGrain: widget.showPaperGrain,
@@ -128,8 +134,8 @@ class _PhotoHeroCardWidgetState extends ConsumerState<PhotoHeroCardWidget> {
                   stops: const <double>[0.35, 0.72, 1.0],
                   colors: <Color>[
                     Colors.transparent,
-                    const Color(0xFF231712).withValues(alpha: 0.30),
-                    const Color(0xFF1D130E).withValues(alpha: 0.78),
+                    scrim.withValues(alpha: 0.30),
+                    scrim.withValues(alpha: 0.92),
                   ],
                 ),
               ),
@@ -166,7 +172,8 @@ class _PhotoHeroCardWidgetState extends ConsumerState<PhotoHeroCardWidget> {
                                         .withValues(alpha: 0.22),
                                     borderRadius: BorderRadius.circular(999),
                                     border: Border.all(
-                                      color: Colors.white.withValues(alpha: 0.30),
+                                      color:
+                                          Colors.white.withValues(alpha: 0.30),
                                     ),
                                   ),
                                   child: Row(
@@ -196,7 +203,8 @@ class _PhotoHeroCardWidgetState extends ConsumerState<PhotoHeroCardWidget> {
                                 ),
                               ),
                             if (!isNarrow &&
-                                widget.payload.dateLabel.isNotEmpty) ...<Widget>[
+                                widget
+                                    .payload.dateLabel.isNotEmpty) ...<Widget>[
                               if (widget.payload.locationLabel.isNotEmpty)
                                 const Spacer(),
                               Text(
@@ -210,7 +218,8 @@ class _PhotoHeroCardWidgetState extends ConsumerState<PhotoHeroCardWidget> {
                             ],
                           ],
                         ),
-                      if (isNarrow && widget.payload.dateLabel.isNotEmpty) ...<Widget>[
+                      if (isNarrow &&
+                          widget.payload.dateLabel.isNotEmpty) ...<Widget>[
                         if (widget.payload.locationLabel.isNotEmpty)
                           const SizedBox(height: 4),
                         Text(
@@ -218,23 +227,21 @@ class _PhotoHeroCardWidgetState extends ConsumerState<PhotoHeroCardWidget> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: RochyTypography.metadata(
-                            const Color(0xFFFAF7F2).withValues(alpha: 0.88),
+                            titleInk.withValues(alpha: 0.88),
                             fontSize: 10.5,
                           ),
                         ),
                       ],
                       if (widget.payload.title.isNotEmpty) ...<Widget>[
                         const SizedBox(height: 6),
-                        Text(
+                        BentoAlignedText(
                           widget.payload.title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          textAlign: RochyTypography.toFlutterTextAlign(
-                            widget.node.textAlign,
-                          ),
+                          node: widget.node,
                           style: RochyTypography.resolveCardTitle(
                             widget.node.fontStyle,
-                            const Color(0xFFFAF7F2),
+                            titleInk,
                             fontSize:
                                 (isNarrow ? 16 : 18.5) * widget.node.titleScale,
                             fontWeight: widget.node.isTitleBold

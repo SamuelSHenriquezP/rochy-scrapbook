@@ -81,8 +81,7 @@ class _Flip3DCardWidgetState extends ConsumerState<Flip3DCardWidget>
     final audioProgress =
         ref.watch(bentoCanvasProvider.select((s) => s.audioProgress));
 
-    final isThisPlaying =
-        activeAudioId == widget.node.id && isAudioPlaying;
+    final isThisPlaying = activeAudioId == widget.node.id && isAudioPlaying;
     final currentProgress =
         activeAudioId == widget.node.id ? audioProgress : 0.0;
 
@@ -206,11 +205,12 @@ class _FrontDetailFace extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(
+                    BentoAlignedText(
                       payload.title,
                       maxLines: 2,
                       softWrap: true,
                       overflow: TextOverflow.ellipsis,
+                      node: node,
                       style: RochyTypography.resolveCardTitle(
                         node.fontStyle,
                         primaryInk,
@@ -266,19 +266,17 @@ class _FrontDetailFace extends StatelessWidget {
                     ),
                   ),
                   SizedBox(height: isTallVertical ? 14 : 8),
-                  Text(
+                  BentoAlignedText(
                     payload.title,
-                    textAlign:
-                        RochyTypography.toFlutterTextAlign(node.textAlign),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
+                    node: node,
                     style: RochyTypography.resolveCardTitle(
                       node.fontStyle,
                       primaryInk,
                       fontSize: (isTallVertical ? 18 : 16) * node.titleScale,
-                      fontWeight: node.isTitleBold
-                          ? FontWeight.w600
-                          : FontWeight.w400,
+                      fontWeight:
+                          node.isTitleBold ? FontWeight.w600 : FontWeight.w400,
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -455,13 +453,12 @@ class _BackVoiceFace extends StatelessWidget {
                     BentoTextAlign.right => Alignment.centerRight,
                     BentoTextAlign.left => Alignment.centerLeft,
                   },
-                  child: Text(
+                  child: BentoAlignedText(
                     noteText,
-                    textAlign:
-                        RochyTypography.toFlutterTextAlign(node.textAlign),
                     maxLines: isTiny ? 2 : (isCompact ? 3 : 5),
                     softWrap: true,
                     overflow: TextOverflow.ellipsis,
+                    node: node,
                     style: RochyTypography.resolveCardTitle(
                       node.fontStyle,
                       primaryInk,
@@ -474,13 +471,12 @@ class _BackVoiceFace extends StatelessWidget {
               )
             else ...<Widget>[
               Flexible(
-                child: Text(
+                child: BentoAlignedText(
                   noteText,
-                  textAlign:
-                      RochyTypography.toFlutterTextAlign(node.textAlign),
                   maxLines: isTiny ? 1 : (isCompact ? 2 : 3),
                   softWrap: true,
                   overflow: TextOverflow.ellipsis,
+                  node: node,
                   style: RochyTypography.resolveCardTitle(
                     node.fontStyle,
                     primaryInk,

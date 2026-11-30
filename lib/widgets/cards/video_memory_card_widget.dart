@@ -152,11 +152,17 @@ class _VideoMemoryCardWidgetState extends ConsumerState<VideoMemoryCardWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final titleInk = Color(widget.node.customTextColorHex ?? 0xFFFAF7F2);
+    final scrim = titleInk.computeLuminance() < .22
+        ? const Color(0xFFFAF7F2)
+        : const Color(0xFF1A110C);
+
     final ctrl = _controller;
 
     return BentoCardShell(
       theme: widget.theme,
       node: widget.node,
+      mediaFrame: true,
       backgroundColor: widget.theme.resolveNodeBackground(widget.node),
       relationHighlight: widget.relationHighlight,
       showPaperGrain: widget.showPaperGrain,
@@ -196,8 +202,8 @@ class _VideoMemoryCardWidgetState extends ConsumerState<VideoMemoryCardWidget> {
                   stops: const <double>[0.25, 0.70, 1.0],
                   colors: <Color>[
                     Colors.black.withValues(alpha: 0.14),
-                    const Color(0xFF231712).withValues(alpha: 0.36),
-                    const Color(0xFF1A110C).withValues(alpha: 0.82),
+                    scrim.withValues(alpha: 0.36),
+                    scrim.withValues(alpha: 0.92),
                   ],
                 ),
               ),
@@ -313,19 +319,20 @@ class _VideoMemoryCardWidgetState extends ConsumerState<VideoMemoryCardWidget> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: RochyTypography.metadata(
-                        const Color(0xFFFAF7F2).withValues(alpha: 0.84),
+                        titleInk.withValues(alpha: 0.84),
                         fontSize: 10.5,
                       ),
                     ),
                   if (widget.payload.title.isNotEmpty) ...<Widget>[
                     const SizedBox(height: 3),
-                    Text(
+                    BentoAlignedText(
                       widget.payload.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
+                      node: widget.node,
                       style: RochyTypography.resolveCardTitle(
                         widget.node.fontStyle,
-                        const Color(0xFFFAF7F2),
+                        titleInk,
                         fontSize: 16.5 * widget.node.titleScale,
                         fontWeight: widget.node.isTitleBold
                             ? FontWeight.w600

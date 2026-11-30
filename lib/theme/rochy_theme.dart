@@ -65,7 +65,9 @@ class RochyThemeData {
       BentoColorTheme.sage ||
       BentoColorTheme.charcoal =>
         true,
-      BentoColorTheme.ivory || BentoColorTheme.sand => brightness == Brightness.dark,
+      BentoColorTheme.ivory ||
+      BentoColorTheme.sand =>
+        brightness == Brightness.dark,
     };
   }
 
@@ -89,25 +91,29 @@ class RochyThemeData {
 
   /// Calcula contraste legible automático incluso cuando el usuario elige color propio.
   bool nodeUsesLightInk(BentoNode node) {
-    if (node.customBgColorHex != null) {
-      return Color(node.customBgColorHex!).computeLuminance() < 0.38;
-    }
-    return usesLightInk(node.colorTheme);
+    final color = resolveNodeBackground(node);
+    final surface = node.cardDesign == BentoCardDesign.glassTint
+        ? Color.alphaBlend(color.withValues(alpha: .72), canvasBackground)
+        : color;
+    return contrastRatio(const Color(0xFFFAF7F2), surface) >
+        contrastRatio(const Color(0xFF211713), surface);
+  }
+
+  static double contrastRatio(Color first, Color second) {
+    final a = first.computeLuminance();
+    final b = second.computeLuminance();
+    return a > b ? (a + .05) / (b + .05) : (b + .05) / (a + .05);
   }
 
   Color resolveNodePrimaryInk(BentoNode node) {
-    if (node.customTextColorHex != null) {
-      return Color(node.customTextColorHex!);
-    }
-    return nodeUsesLightInk(node) ? const Color(0xFFFAF7F2) : inkPrimary;
+    if (node.customTextColorHex != null) return Color(node.customTextColorHex!);
+    return nodeUsesLightInk(node)
+        ? const Color(0xFFFAF7F2)
+        : const Color(0xFF211713);
   }
 
-  Color resolveNodeSecondaryInk(BentoNode node) {
-    final base = resolveNodePrimaryInk(node);
-    return nodeUsesLightInk(node)
-        ? base.withValues(alpha: 0.82)
-        : inkSecondary;
-  }
+  Color resolveNodeSecondaryInk(BentoNode node) =>
+      resolveNodePrimaryInk(node).withValues(alpha: .82);
 
   ThemeData toMaterialTheme() {
     final base = brightness == Brightness.dark
@@ -327,30 +333,27 @@ abstract final class RochyTypography {
     FontWeight fontWeight = FontWeight.w600,
     FontStyle fontStyle = FontStyle.normal,
   }) {
-    return switch (style) {
-      BentoFontStyle.editorialSerif => cardSerifTitle(
-          color,
-          fontSize: fontSize,
-          fontWeight: fontWeight,
-          fontStyle: fontStyle,
-        ),
-      BentoFontStyle.handwritten => handwrittenTitle(
-          color,
-          fontSize: fontSize + 4.5,
-        ),
-      BentoFontStyle.cleanSans => sansTitle(
-          color,
-          fontSize: fontSize - 1.5,
-          fontWeight: fontWeight,
-        ),
-      BentoFontStyle.monoTypewriter => GoogleFonts.spaceMono(
-          fontSize: fontSize - 2.2,
-          fontWeight: fontWeight,
-          height: 1.24,
-          letterSpacing: -0.3,
-          color: color,
-        ),
+    final (family, adjustment, height) = switch (style) {
+      BentoFontStyle.editorialSerif => ('RochyPlayfair', 0.0, 1.22),
+      BentoFontStyle.handwritten => ('RochyCaveat', 4.0, 1.10),
+      BentoFontStyle.cleanSans => ('RochyJakarta', -1.0, 1.22),
+      BentoFontStyle.monoTypewriter => ('RochySpaceMono', -1.8, 1.24),
     };
+    final weight = fontWeight.value >= FontWeight.w600.value &&
+            style == BentoFontStyle.monoTypewriter
+        ? FontWeight.w700
+        : fontWeight;
+    return TextStyle(
+      fontFamily: family,
+      fontSize: fontSize + adjustment,
+      fontWeight: weight,
+      fontStyle: fontStyle,
+      color: color,
+      height: height,
+      fontVariations: style == BentoFontStyle.monoTypewriter
+          ? null
+          : [FontVariation('wght', weight.value.toDouble())],
+    );
   }
 
   static TextAlign toFlutterTextAlign(BentoTextAlign align) {

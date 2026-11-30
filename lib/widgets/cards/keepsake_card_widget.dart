@@ -31,7 +31,8 @@ class KeepsakeCardWidget extends ConsumerWidget {
   String get _subtitle => switch (node.payload) {
         final TravelPassportPayload p =>
           '${p.stamps.length} sellos · nuestros rincones',
-        final SavedChatPayload p => '${p.messages.length} mensajes para guardar',
+        final SavedChatPayload p =>
+          '${p.messages.length} mensajes para guardar',
         final VintageTicketPayload p => keepsakeDateLabel(p.date),
         _ => '',
       };
@@ -129,17 +130,17 @@ class KeepsakeCardWidget extends ConsumerWidget {
           ),
           const SizedBox(width: 6),
           Expanded(
-              child: Text(node.displayTitle,
+              child: BentoAlignedText(node.displayTitle,
                   maxLines: 2,
                   softWrap: true,
                   overflow: TextOverflow.ellipsis,
+                  node: node,
                   style: RochyTypography.resolveCardTitle(
                     node.fontStyle,
                     ink,
                     fontSize: (isChat ? 13.4 : 15.5) * node.titleScale,
-                    fontWeight: node.isTitleBold
-                        ? FontWeight.w700
-                        : FontWeight.w500,
+                    fontWeight:
+                        node.isTitleBold ? FontWeight.w700 : FontWeight.w500,
                   ).copyWith(height: 1.18))),
         ]);
         if (compact) {
@@ -263,8 +264,7 @@ class KeepsakeCardWidget extends ConsumerWidget {
     final leftBg = ink.withValues(alpha: 0.055);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxBubbleWidth =
-            constraints.maxWidth * (isDetail ? 0.84 : 0.86);
+        final maxBubbleWidth = constraints.maxWidth * (isDetail ? 0.84 : 0.86);
         return Column(
           children: [
             for (final message in chat.messages)
@@ -291,8 +291,7 @@ class KeepsakeCardWidget extends ConsumerWidget {
                         borderRadius: BorderRadius.only(
                           topLeft: const Radius.circular(13),
                           topRight: const Radius.circular(13),
-                          bottomLeft:
-                              Radius.circular(message.isRight ? 13 : 3),
+                          bottomLeft: Radius.circular(message.isRight ? 13 : 3),
                           bottomRight:
                               Radius.circular(message.isRight ? 3 : 13),
                         ),

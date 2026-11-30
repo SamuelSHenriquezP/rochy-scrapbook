@@ -194,8 +194,9 @@ class PolaroidThreadCardWidget extends ConsumerWidget {
               ? stageW * 0.5
               : (frameW * 0.5 + 5) + usableW * (i / math.max(1, count - 1));
           // Curva catenaria suave.
-          final arcY =
-              leftPin.dy + (rightPin.dy - leftPin.dy) * t + math.sin(t * math.pi) * sag;
+          final arcY = leftPin.dy +
+              (rightPin.dy - leftPin.dy) * t +
+              math.sin(t * math.pi) * sag;
           final clampedPinY = math.max(
             4.0,
             math.min(arcY, stageH - frameH - 5),
@@ -408,14 +409,16 @@ class PolaroidThreadCardWidget extends ConsumerWidget {
                         ),
                         const SizedBox(width: 5),
                         Expanded(
-                          child: Text(
+                          child: BentoAlignedText(
                             payload.title.trim(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
+                            node: node,
                             style: RochyTypography.resolveCardTitle(
                               node.fontStyle,
                               primaryInk,
-                              fontSize: compactTitle ? 12.5 : 14.5,
+                              fontSize: (compactTitle ? 12.5 : 14.5) *
+                                  node.titleScale,
                               fontWeight: node.isTitleBold
                                   ? FontWeight.w700
                                   : FontWeight.w500,
@@ -552,8 +555,7 @@ class _PolaroidThreadPainter extends CustomPainter {
 
     final pinShadow = Paint()..color = Colors.black.withValues(alpha: 0.22);
     final pinFill = Paint()..color = pinColor;
-    final pinHighlight = Paint()
-      ..color = Colors.white.withValues(alpha: 0.45);
+    final pinHighlight = Paint()..color = Colors.white.withValues(alpha: 0.45);
 
     for (final pts in segments) {
       if (pts.length < 2) continue;

@@ -50,12 +50,13 @@ class AboutHerCardWidget extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 if (payload.title.isNotEmpty) ...<Widget>[
-                  Text(
+                  BentoAlignedText(
                     payload.title,
+                    node: node,
                     style: RochyTypography.resolveCardTitle(
                       node.fontStyle,
                       theme.inkPrimary,
-                      fontSize: 21,
+                      fontSize: 21 * node.titleScale,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -119,8 +120,7 @@ class AboutHerCardWidget extends ConsumerWidget {
     final primaryInk = theme.resolveNodePrimaryInk(node);
     final secondaryInk = theme.resolveNodeSecondaryInk(node);
     final usesLight = theme.nodeUsesLightInk(node);
-    final accentColor =
-        usesLight ? const Color(0xFFF3C69F) : theme.brandAccent;
+    final accentColor = usesLight ? const Color(0xFFF3C69F) : theme.brandAccent;
     final aboutHim = ref.watch(
       bentoCanvasProvider.select((s) => s.isTalkingAboutHim),
     );
@@ -143,12 +143,12 @@ class AboutHerCardWidget extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           if (payload.title.isNotEmpty) ...<Widget>[
-            Text(
+            BentoAlignedText(
               payload.title,
-              textAlign: RochyTypography.toFlutterTextAlign(node.textAlign),
               maxLines: 2,
               softWrap: true,
               overflow: TextOverflow.ellipsis,
+              node: node,
               style: RochyTypography.resolveCardTitle(
                 node.fontStyle,
                 primaryInk,

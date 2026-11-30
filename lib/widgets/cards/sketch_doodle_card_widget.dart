@@ -24,7 +24,8 @@ class SketchDoodleCardWidget extends ConsumerWidget {
   final BentoRelationHighlight relationHighlight;
   final bool showPaperGrain;
 
-  void _openSketchViewer(BuildContext context, Color bgColor, Color primaryInk) {
+  void _openSketchViewer(
+      BuildContext context, Color bgColor, Color primaryInk) {
     HapticFeedback.lightImpact();
     showDialog<void>(
       context: context,
@@ -62,12 +63,13 @@ class SketchDoodleCardWidget extends ConsumerWidget {
               ),
               if (payload.title.isNotEmpty) ...<Widget>[
                 const SizedBox(height: 12),
-                Text(
+                BentoAlignedText(
                   payload.title,
+                  node: node,
                   style: RochyTypography.resolveCardTitle(
                     node.fontStyle,
                     primaryInk,
-                    fontSize: 18,
+                    fontSize: 18 * node.titleScale,
                   ),
                 ),
               ],
@@ -145,11 +147,11 @@ class SketchDoodleCardWidget extends ConsumerWidget {
           ),
           if (payload.title.isNotEmpty) ...<Widget>[
             const SizedBox(height: 6),
-            Text(
+            BentoAlignedText(
               payload.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              textAlign: RochyTypography.toFlutterTextAlign(node.textAlign),
+              node: node,
               style: RochyTypography.resolveCardTitle(
                 node.fontStyle,
                 primaryInk,

@@ -179,15 +179,17 @@ class LoveLetterCardWidget extends ConsumerWidget {
               ],
             ),
             const Spacer(),
-            Text(
+            BentoAlignedText(
               payload.title,
               maxLines: compact ? 1 : 2,
               overflow: TextOverflow.ellipsis,
+              node: node,
               style: RochyTypography.resolveCardTitle(
                 node.fontStyle,
                 primaryInk,
                 fontSize: 16.5 * node.titleScale,
-                fontWeight: node.isTitleBold ? FontWeight.w700 : FontWeight.w500,
+                fontWeight:
+                    node.isTitleBold ? FontWeight.w700 : FontWeight.w500,
               ),
             ),
             if (!compact) ...[

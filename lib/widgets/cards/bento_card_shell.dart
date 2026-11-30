@@ -12,6 +12,36 @@ enum BentoRelationHighlight {
   dimmed,
 }
 
+/// A title fills its available line so alignment works even for short text.
+class BentoAlignedText extends StatelessWidget {
+  const BentoAlignedText(this.data,
+      {super.key,
+      required this.node,
+      required this.style,
+      this.maxLines,
+      this.overflow,
+      this.softWrap});
+
+  final String data;
+  final BentoNode node;
+  final TextStyle style;
+  final int? maxLines;
+  final TextOverflow? overflow;
+  final bool? softWrap;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        return SizedBox(
+            width: box.hasBoundedWidth ? box.maxWidth : null,
+            child: Text(data,
+                style: style,
+                maxLines: maxLines,
+                overflow: overflow,
+                softWrap: softWrap,
+                textAlign: RochyTypography.toFlutterTextAlign(node.textAlign)));
+      });
+}
+
 /// Contenedor táctil optimizado (con [RepaintBoundary]) para las tarjetas Bento.
 ///
 /// Soporta estilos de diseño ([BentoCardDesign]), degradado orgánico, radio
@@ -31,6 +61,7 @@ class BentoCardShell extends StatefulWidget {
     this.onLongPress,
     this.enablePressScale = true,
     this.clipBehavior = Clip.antiAlias,
+    this.mediaFrame = false,
   });
 
   final RochyThemeData theme;
@@ -45,6 +76,7 @@ class BentoCardShell extends StatefulWidget {
   final VoidCallback? onLongPress;
   final bool enablePressScale;
   final Clip clipBehavior;
+  final bool mediaFrame;
 
   @override
   State<BentoCardShell> createState() => _BentoCardShellState();
@@ -61,10 +93,14 @@ class _BentoCardShellState extends State<BentoCardShell> {
   @override
   Widget build(BuildContext context) {
     final node = widget.node;
-    final effectiveRadius =
-        widget.borderRadius ?? node?.borderRadius ?? 24.0;
+    final effectiveRadius = widget.borderRadius ?? node?.borderRadius ?? 24.0;
     final design = node?.cardDesign ?? BentoCardDesign.editorial;
     final useGradient = node?.useGradient ?? false;
+    final showFrame = widget.mediaFrame &&
+        (node?.customBgColorHex != null ||
+            node?.colorTheme != BentoColorTheme.ivory ||
+            design != BentoCardDesign.editorial ||
+            useGradient);
 
     final targetOpacity = switch (widget.relationHighlight) {
       BentoRelationHighlight.dimmed => 0.35,
@@ -194,8 +230,16 @@ class _BentoCardShellState extends State<BentoCardShell> {
                         ),
                       ),
                     Padding(
-                      padding: widget.padding,
-                      child: widget.child,
+                      padding: showFrame
+                          ? widget.padding.add(const EdgeInsets.all(6))
+                          : widget.padding,
+                      child: showFrame
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(
+                                  math.max(0, effectiveRadius - 6)),
+                              child: widget.child,
+                            )
+                          : widget.child,
                     ),
                     if (widget.showPaperGrain &&
                         design != BentoCardDesign.glassTint)

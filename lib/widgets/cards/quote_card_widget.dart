@@ -78,13 +78,11 @@ class QuoteCardWidget extends ConsumerWidget {
                   ),
                   const SizedBox(height: 10),
                 ],
-                Text(
+                BentoAlignedText(
                   payload.isPlainText
                       ? payload.quoteText
                       : '“${payload.quoteText}”',
-                  textAlign: RochyTypography.toFlutterTextAlign(
-                    node.textAlign,
-                  ),
+                  node: node,
                   style: RochyTypography.resolveCardTitle(
                     node.fontStyle,
                     theme.inkPrimary,
@@ -125,8 +123,7 @@ class QuoteCardWidget extends ConsumerWidget {
     final primaryInk = theme.resolveNodePrimaryInk(node);
     final secondaryInk = theme.resolveNodeSecondaryInk(node);
     final isPlain = payload.isPlainText;
-    final displayText =
-        isPlain ? payload.quoteText : '“${payload.quoteText}”';
+    final displayText = isPlain ? payload.quoteText : '“${payload.quoteText}”';
 
     return BentoCardShell(
       theme: theme,
@@ -175,21 +172,18 @@ class QuoteCardWidget extends ConsumerWidget {
               final isStrip = constraints.maxHeight < 110;
               if (isStrip) {
                 return Center(
-                  child: Text(
+                  child: BentoAlignedText(
                     displayText,
-                    textAlign: RochyTypography.toFlutterTextAlign(
-                      node.textAlign,
-                    ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
+                    node: node,
                     style: RochyTypography.resolveCardTitle(
                       node.fontStyle,
                       primaryInk,
                       fontSize: (isPlain ? 13.5 : 14.5) * node.titleScale,
                       fontWeight:
                           node.isTitleBold ? FontWeight.w600 : FontWeight.w400,
-                      fontStyle:
-                          isPlain ? FontStyle.normal : FontStyle.italic,
+                      fontStyle: isPlain ? FontStyle.normal : FontStyle.italic,
                     ),
                   ),
                 );
@@ -206,11 +200,9 @@ class QuoteCardWidget extends ConsumerWidget {
                     child: isPlain
                         ? SingleChildScrollView(
                             primary: false,
-                            child: Text(
+                            child: BentoAlignedText(
                               displayText,
-                              textAlign: RochyTypography.toFlutterTextAlign(
-                                node.textAlign,
-                              ),
+                              node: node,
                               style: RochyTypography.resolveCardTitle(
                                 node.fontStyle,
                                 primaryInk,
@@ -226,13 +218,11 @@ class QuoteCardWidget extends ConsumerWidget {
                             ),
                           )
                         : Center(
-                            child: Text(
+                            child: BentoAlignedText(
                               displayText,
-                              textAlign: RochyTypography.toFlutterTextAlign(
-                                node.textAlign,
-                              ),
                               maxLines: constraints.maxHeight > 200 ? 6 : 4,
                               overflow: TextOverflow.ellipsis,
+                              node: node,
                               style: RochyTypography.resolveCardTitle(
                                 node.fontStyle,
                                 primaryInk,
@@ -251,9 +241,8 @@ class QuoteCardWidget extends ConsumerWidget {
                   if (payload.contextLabel.trim().isNotEmpty) ...<Widget>[
                     const SizedBox(height: 6),
                     Align(
-                      alignment: isPlain
-                          ? Alignment.centerLeft
-                          : Alignment.center,
+                      alignment:
+                          isPlain ? Alignment.centerLeft : Alignment.center,
                       child: Text(
                         payload.contextLabel,
                         maxLines: 1,

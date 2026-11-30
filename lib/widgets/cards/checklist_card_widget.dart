@@ -45,16 +45,12 @@ class CheckListCardWidget extends ConsumerWidget {
           if (payload.title.isNotEmpty) ...<Widget>[
             SizedBox(
               width: double.infinity,
-              child: Text(
+              child: BentoAlignedText(
                 payload.title,
                 maxLines: 2,
                 softWrap: true,
                 overflow: TextOverflow.ellipsis,
-                textAlign: switch (node.textAlign) {
-                  BentoTextAlign.center => TextAlign.center,
-                  BentoTextAlign.right => TextAlign.right,
-                  BentoTextAlign.left => TextAlign.left,
-                },
+                node: node,
                 style: RochyTypography.resolveCardTitle(
                   node.fontStyle,
                   primaryInk,
@@ -77,9 +73,7 @@ class CheckListCardWidget extends ConsumerWidget {
                   behavior: HitTestBehavior.opaque,
                   onTap: () {
                     HapticFeedback.selectionClick();
-                    ref
-                        .read(bentoCanvasProvider.notifier)
-                        .toggleCheckListItem(
+                    ref.read(bentoCanvasProvider.notifier).toggleCheckListItem(
                           node.id,
                           item.id,
                           index: index,
