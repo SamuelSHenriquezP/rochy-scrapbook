@@ -31,6 +31,9 @@ async function check(name,fn){await fn();passed++;console.log('PASS '+name);}
  await check('Public cannot read shared notebooks',()=>assertFails(anon.firestore().doc(sharedPath).get()));
  await check('Both profiles read shared notebooks',async()=>{await assertSucceeds(sam.firestore().doc(sharedPath).get());await assertSucceeds(rochy.firestore().doc(sharedPath).get());});
  await check('Both profiles edit shared content',async()=>{await assertSucceeds(sam.firestore().doc(sharedPath).update({nodes:[{id:'a'}],updatedAt:new Date()}));await assertSucceeds(rochy.firestore().doc(sharedPath).update({nodes:[{id:'b'}],updatedAt:new Date()}));});
+ await check('Shared editor can set module order',()=>assertSucceeds(rochy.firestore().doc(sharedPath).update({orderUpdatedAt:new Date(),nodes:[{id:'b'}],updatedAt:new Date()})));
+ await check('Module order requires a timestamp',()=>assertFails(sam.firestore().doc(sharedPath).update({orderUpdatedAt:'yesterday'})));
+ await check('View-only partner cannot set module order',()=>assertFails(rochy.firestore().doc(viewPath).update({orderUpdatedAt:new Date(),nodes:[],updatedAt:new Date()})));
  await check('Partner cannot change sharing mode',()=>assertFails(rochy.firestore().doc(sharedPath).update({sharingMode:'privateOnly'})));
  await check('Partner cannot change owner',()=>assertFails(rochy.firestore().doc(sharedPath).update({ownerProfileId:'rochy'})));
  await check('Partner cannot delete owner notebook',()=>assertFails(rochy.firestore().doc(sharedPath).delete()));

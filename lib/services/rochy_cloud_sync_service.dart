@@ -1094,9 +1094,23 @@ class RochyCloudSyncService {
                       .isAfter(local.entity.updatedAt ?? DateTime(1970))
               ? incoming.entity
               : local.entity;
+      final incomingOrder = incoming.orderUpdatedAt;
+      final localOrder = local.orderUpdatedAt;
+      final useIncomingOrder = incomingOrder != null &&
+          (localOrder == null || !incomingOrder.isBefore(localOrder));
+      var orderedNodes = mergedNodes;
+      if (useIncomingOrder) {
+        final byId = {for (final node in mergedNodes) node.id: node};
+        orderedNodes = [
+          for (final node in incoming.nodes)
+            if (byId.containsKey(node.id)) byId.remove(node.id)!,
+          ...byId.values,
+        ];
+      }
       booksById[bookId] = local.copyWith(
         entity: nextEntity,
-        nodes: mergedNodes,
+        nodes: orderedNodes,
+        orderUpdatedAt: useIncomingOrder ? incomingOrder : localOrder,
       );
     }
 

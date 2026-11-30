@@ -119,6 +119,7 @@ class BookMovieCardWidget extends ConsumerWidget {
                       height: 185,
                       child: EditorialImage(
                         imageUrl: payload.imageUrl,
+                        frame: node.mediaFrame,
                         fallbackScene: EditorialFallbackScene.cinemaReel,
                       ),
                     ),
@@ -271,6 +272,7 @@ class BookMovieCardWidget extends ConsumerWidget {
               borderRadius: BorderRadius.circular(radius),
               child: EditorialImage(
                 imageUrl: payload.imageUrl,
+                frame: node.mediaFrame,
                 fallbackScene: EditorialFallbackScene.cinemaReel,
               ),
             ),

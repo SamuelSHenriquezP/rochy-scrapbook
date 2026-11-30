@@ -5,14 +5,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rochy/models/bento_node.dart';
 import 'package:rochy/providers/bento_canvas_provider.dart';
+import 'package:rochy/services/media_and_auth_service.dart';
 import 'package:rochy/theme/rochy_theme.dart';
 import 'package:rochy/widgets/cards/bento_card_shell.dart';
 import 'package:rochy/widgets/cards/keepsake_card_widget.dart';
+import 'package:rochy/widgets/cards/photo_strip_card_widget.dart';
 import 'package:rochy/widgets/editors/keepsake_entries_editor.dart';
 import 'package:rochy/widgets/editors/node_editor_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rochy/services/rochy_cloud_sync_service.dart';
 import 'fixtures/bento_samples.dart';
+
+class _GalleryMedia extends MediaAndAuthService {
+  _GalleryMedia(this.photos);
+
+  final List<String> photos;
+  int? requestedLimit;
+
+  @override
+  Future<List<String>> pickAndPersistImages({required int limit}) async {
+    requestedLimit = limit;
+    return photos;
+  }
+}
 
 List<BentoNode> sampleKeepsakes() {
   final date = DateTime(2026, 11, 19);
@@ -108,10 +123,11 @@ void main() {
     notifier.createNotebook(name: 'Prueba', subtitle: '', startBlank: true);
     const jpg =
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/gc8AAAAASUVORK5CYII=';
-    final sources = ['$jpg#1', '$jpg#2', '$jpg#3', '$jpg#4'];
+    final sources = List.generate(8, (i) => '$jpg#${i + 1}');
     final sample = sampleKeepsakes().first.copyWith(
         type: BentoNodeType.photoStrip,
-        payload: PhotoStripPayload(title: 'Galería', imageUrls: sources));
+        payload: PhotoStripPayload(
+            title: 'Galería', imageUrls: sources.take(7).toList()));
     notifier.addNode(sample);
     await tester.pumpWidget(UncontrolledProviderScope(
         container: container,
@@ -124,7 +140,17 @@ void main() {
                         child: const Text('Editar galería')))))));
     await tester.tap(find.text('Editar galería'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Foto destacada'));
+    await tester.tap(find.text('4 por fila'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ver distribución'));
+    await tester.pumpAndSettle();
+    expect(
+        find.descendant(
+            of: find.byType(PhotoStripCardWidget),
+            matching: find.byType(PhotoStripTile)),
+        findsNWidgets(7));
+    await tester.tap(find.text('Ocultar distribución'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Foto 1'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mostrar foto completa'));
@@ -133,18 +159,287 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Aplicar'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Opciones de la foto').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Editar pie de foto'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.descendant(
+            of: find.byType(AlertDialog), matching: find.byType(TextFormField)),
+        'Al borde del mar');
+    await tester.tap(find.text('Aplicar'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Bajar foto').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Sumar'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byWidgetPredicate((widget) =>
+            widget is TextField &&
+            (widget.decoration?.hintText?.startsWith('O pega un link') ??
+                false)),
+        sources.last);
+    await tester.tap(find.text('Sumar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fotos del carrete · 8/8'), findsOneWidget);
+    expect(find.text('Sumar'), findsNothing);
+    await tester.ensureVisible(find.text('Foto 8'));
+    await tester.tap(find.text('Foto 8'));
+    await tester.pumpAndSettle();
+    tester.widget<Slider>(find.byType(Slider).first).onChanged!(1.4);
+    await tester.pump();
+    await tester.tap(find.text('Aplicar'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
     final saved = container.read(bentoCanvasProvider).nodes.single.payload
         as PhotoStripPayload;
     final restored = PhotoStripPayload.fromJson(saved.toJson());
-    expect(restored.layoutMode, 'feature');
-    expect(
-        restored.imageUrls, [sources[1], sources[0], sources[2], sources[3]]);
+    expect(restored.layoutMode, 'collage');
+    expect(restored.collageColumns, 4);
+    expect(restored.imageUrls, [sources[1], sources[0], ...sources.skip(2)]);
     expect(restored.frameAt(1).zoom, .75);
     expect(restored.frameAt(1).contain, isTrue);
+    expect(restored.captionAt(1), 'Al borde del mar');
+    expect(restored.frameAt(7).zoom, 1.4);
+  });
+
+  testWidgets('gallery imports in bulk and edits the actual collage tiles',
+      (tester) async {
+    tester.view.physicalSize = const Size(500, 1300);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const photo = 'assets/icon/rochy_icon.png';
+    final media = _GalleryMedia(List.filled(5, photo));
+    final container = ProviderContainer(
+      overrides: [mediaAndAuthServiceProvider.overrideWithValue(media)],
+    );
+    addTearDown(container.dispose);
+    final notifier = container.read(bentoCanvasProvider.notifier);
+    await notifier.whenHydrated;
+    notifier
+        .updateCloudConfig(const FirebaseCoupleConfig(autoSyncEnabled: false));
+    notifier.createNotebook(name: 'Collage', subtitle: '', startBlank: true);
+    final module = sampleKeepsakes().first.copyWith(
+          type: BentoNodeType.photoStrip,
+          payload: const PhotoStripPayload(
+            title: 'Viaje',
+            imageUrls: [photo, photo, photo, photo],
+            photoCaptions: ['Primera', 'Segunda', 'Tercera', 'Cuarta'],
+          ),
+        );
+    notifier.addNode(module);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        home: Scaffold(
+          body: Consumer(
+              builder: (context, ref, _) => TextButton(
+                    onPressed: () => showNodeEditorSheet(context, ref,
+                        type: module.type, existingNode: module),
+                    child: const Text('Abrir carrete'),
+                  )),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Abrir carrete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Personalizar filas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('strip_row_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1 foto').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('strip_row_1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('3 fotos').last);
+    await tester.pumpAndSettle();
+
+    final preview = find.byType(PhotoStripCardWidget);
+    final from = tester.getCenter(find.byTooltip('Mover foto 1'));
+    final fourth = find.byKey(const ValueKey('strip_preview_photo_3'));
+    final to = tester.getCenter(fourth);
+    expect(
+        tester
+            .getSize(find.byKey(const ValueKey('strip_preview_photo_0')))
+            .width,
+        closeTo(tester.getSize(fourth).width * 3, 12));
+    await tester.dragFrom(from, to - from);
+    await tester.pumpAndSettle();
+    expect(tester.widget<PhotoStripCardWidget>(preview).payload.captionAt(3),
+        'Primera');
+    final slider = find.byKey(const ValueKey('strip_preview_zoom'));
+    tester.widget<Slider>(slider).onChanged!(1.9);
+    await tester.pumpAndSettle();
+    expect(find.text('Encuadre de foto 4'), findsOneWidget);
+    final gesture = await tester.startGesture(tester.getCenter(fourth));
+    await gesture.moveBy(const Offset(45, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(22, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(tester.widget<PhotoStripCardWidget>(preview).payload.frameAt(3).x,
+        greaterThan(0));
+    final vertical = await tester.startGesture(tester.getCenter(fourth));
+    await vertical.moveBy(const Offset(0, 12));
+    await tester.pump();
+    await vertical.moveBy(const Offset(0, 13));
+    await vertical.up();
+    await tester.pumpAndSettle();
+    expect(tester.widget<PhotoStripCardWidget>(preview).payload.frameAt(3).y,
+        greaterThan(0));
+    await tester.tap(find.text('Ocultar distribución'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Elegir fotos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Elegir fotos'));
+    await tester.pumpAndSettle();
+    expect(media.requestedLimit, 4);
+    expect(find.text('Fotos del carrete · 8/8'), findsOneWidget);
+    expect(find.text('Elegir fotos'), findsNothing);
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    final saved = container.read(bentoCanvasProvider).nodes.single.payload
+        as PhotoStripPayload;
+    final restored = PhotoStripPayload.fromJson(saved.toJson());
+    expect(restored.imageUrls, hasLength(8));
+    expect(restored.collageRows, [1, 3]);
+    expect(restored.captionAt(3), 'Primera');
+    expect(restored.frameAt(3).zoom, 1.9);
+    expect(restored.frameAt(3).x, greaterThan(0));
+  });
+
+  testWidgets('eight photos fit the collage and open in the viewer',
+      (tester) async {
+    const img = 'assets/icon/rochy_icon.png';
+    final sample =
+        sampleKeepsakes().first.copyWith(type: BentoNodeType.photoStrip);
+    for (final layout in [
+      'collage',
+      'rows',
+      'columns',
+      'feature',
+      'carousel'
+    ]) {
+      final payload = PhotoStripPayload(
+        title: 'Ocho fotos',
+        imageUrls: List.filled(8, img),
+        layoutMode: layout,
+        collageColumns: 4,
+        photoCaptions: List.generate(8, (i) => 'Pie de foto ${i + 1}'),
+      );
+      await tester.pumpWidget(ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 150,
+                height: 168,
+                child: PhotoStripCardWidget(
+                  node: sample.copyWith(payload: payload),
+                  payload: payload,
+                  theme: RochyThemes.arenaCalida,
+                  relationHighlight: BentoRelationHighlight.normal,
+                  showPaperGrain: false,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      if (layout != 'carousel') {
+        expect(find.byType(PhotoStripTile), findsNWidgets(8));
+      }
+      expect(tester.takeException(), isNull);
+    }
+    await tester.tap(find.byType(PhotoStripCardWidget));
+    await tester.pumpAndSettle();
+    for (var index = 1; index < 8; index++) {
+      await tester.tap(find.byTooltip('Foto siguiente'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('8 / 8'), findsOneWidget);
+    expect(find.text('Pie de foto 8'), findsOneWidget);
+    expect(find.byTooltip('Foto siguiente'), findsNothing);
+  });
+
+  testWidgets(
+      'editing a checklist preserves the identity and highlight of an item',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(bentoCanvasProvider.notifier);
+    notifier
+        .updateCloudConfig(const FirebaseCoupleConfig(autoSyncEnabled: false));
+    notifier.createNotebook(name: 'Listas', subtitle: '', startBlank: true);
+    final sample = sampleKeepsakes().first.copyWith(
+          type: BentoNodeType.checkList,
+          payload:
+              const CheckListPayload(title: 'Detalles', footerHint: '', items: [
+            CheckListItem(
+                id: 'detail-1', text: 'Un detalle', isHighlighted: true),
+            CheckListItem(id: 'detail-2', text: 'Otro detalle'),
+          ]),
+        );
+    notifier.addNode(sample);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        home: Scaffold(
+          body: Consumer(
+              builder: (context, ref, _) => TextButton(
+                    onPressed: () => showNodeEditorSheet(context, ref,
+                        type: sample.type, existingNode: sample),
+                    child: const Text('Editar lista'),
+                  )),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Editar lista'));
+    await tester.pumpAndSettle();
+    final first = find.byKey(const ValueKey('list_item_detail-1'));
+    await tester.enterText(
+      find.descendant(of: first, matching: find.byType(TextFormField)),
+      'El mismo detalle, editado',
+    );
+    await tester.tap(
+        find.descendant(of: first, matching: find.byTooltip('Bajar elemento')));
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    final saved = container.read(bentoCanvasProvider).nodes.single.payload
+        as CheckListPayload;
+    expect(saved.items.map((item) => item.id), ['detail-2', 'detail-1']);
+    expect(saved.items.last.isHighlighted, isTrue);
+    expect(saved.items.last.text, 'El mismo detalle, editado');
+  });
+
+  test(
+      'single-media frame, label preference and gallery photo captions survive a snapshot',
+      () {
+    final node = sampleKeepsakes().first.copyWith(
+          mediaFrame: const PhotoStripFrame(zoom: .8, x: .35, contain: true),
+          showMediaLabels: false,
+          type: BentoNodeType.photoStrip,
+          payload: const PhotoStripPayload(
+            title: 'Recuerdo',
+            imageUrls: ['', 'assets/foto.png'],
+            photoCaptions: ['falta', 'su pie'],
+            frames: [PhotoStripFrame(), PhotoStripFrame(zoom: 1.4)],
+          ),
+        );
+    final restored = BentoNode.fromJson(node.toJson());
+    expect(restored.mediaFrame.zoom, .8);
+    expect(restored.mediaFrame.x, .35);
+    expect(restored.mediaFrame.contain, isTrue);
+    expect(restored.showMediaLabels, isFalse);
+    final gallery = (restored.payload as PhotoStripPayload).withAvailablePhotos;
+    expect(gallery.captionAt(0), 'su pie');
+    expect(gallery.frameAt(0).zoom, 1.4);
   });
 
   testWidgets(

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rochy/models/bento_node.dart';
 import 'package:rochy/providers/bento_canvas_provider.dart';
+import 'package:rochy/widgets/bento_order_picker.dart';
 import 'package:rochy/widgets/staggered_bento_grid.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rochy/services/rochy_cloud_sync_service.dart';
@@ -88,6 +89,52 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.byKey(const ValueKey('drag_feedback_test_0')), findsNothing);
     expect(find.text('Tarjeta 0'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('drag only changes order when dropped on a module',
+      (tester) async {
+    final container = await mountCanvas(tester);
+    final source =
+        tester.getCenter(find.byKey(const ValueKey('bento_pos_test_0')));
+    final target =
+        tester.getCenter(find.byKey(const ValueKey('bento_pos_test_1')));
+    String first() => container.read(bentoCanvasProvider).nodes.first.id;
+
+    Future<TestGesture> hover() async {
+      final gesture = await tester.startGesture(source);
+      await tester.pump(const Duration(milliseconds: 320));
+      await gesture.moveTo(target);
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(first(), 'test_0');
+      return gesture;
+    }
+
+    final canceled = await hover();
+    await canceled.cancel();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(first(), 'test_0');
+
+    final dropped = await hover();
+    await dropped.up();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(first(), 'test_1');
+  });
+
+  testWidgets('order sheet moves a module with the arrow controls',
+      (tester) async {
+    final container = await mountCanvas(tester, width: 320);
+    final context = tester.element(find.byType(StaggeredBentoGrid));
+    final sheet = showBentoOrderPicker(context);
+    await tester.pumpAndSettle();
+    final second = find.byKey(const ValueKey('order_test_1'));
+    await tester.tap(
+        find.descendant(of: second, matching: find.byTooltip('Subir módulo')));
+    await tester.pumpAndSettle();
+    expect(container.read(bentoCanvasProvider).nodes.first.id, 'test_1');
+    await tester.tap(find.text('Listo'));
+    await tester.pumpAndSettle();
+    await sheet;
     expect(tester.takeException(), isNull);
   });
 

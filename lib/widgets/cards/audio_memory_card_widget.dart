@@ -110,6 +110,7 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
                     height: 40,
                     child: EditorialImage(
                       imageUrl: widget.payload.coverImageUrl,
+                      frame: widget.node.mediaFrame,
                       fallbackScene: EditorialFallbackScene.vinylWarm,
                     ),
                   ),
@@ -186,6 +187,7 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
                       aspectRatio: 1,
                       child: EditorialImage(
                         imageUrl: widget.payload.coverImageUrl,
+                        frame: widget.node.mediaFrame,
                         fallbackScene: EditorialFallbackScene.vinylWarm,
                       ),
                     ),
@@ -281,6 +283,7 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
                       height: 38,
                       child: EditorialImage(
                         imageUrl: widget.payload.coverImageUrl,
+                        frame: widget.node.mediaFrame,
                         fallbackScene: EditorialFallbackScene.vinylWarm,
                       ),
                     ),

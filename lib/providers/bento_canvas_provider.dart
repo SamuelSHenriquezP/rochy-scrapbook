@@ -149,7 +149,7 @@ class LocalBentoRepository implements BentoRepository {
         .toList();
 
     final idx = _activeIndex;
-    _notebooks[idx] = RochyNotebook(entity: entity, nodes: nodes);
+    _notebooks[idx] = _notebooks[idx].copyWith(entity: entity, nodes: nodes);
     _activeNotebookId = entity.id;
     return (entity: entity, nodes: List<BentoNode>.unmodifiable(nodes));
   }
@@ -1735,10 +1735,7 @@ class BentoCanvasNotifier extends Notifier<BentoCanvasState> {
     final target = (index + delta).clamp(0, state.nodes.length - 1);
     if (target == index) return;
 
-    final mutable = List<BentoNode>.of(state.nodes);
-    final moved = mutable.removeAt(index);
-    mutable.insert(target, moved);
-    _replaceActiveNotebook((b) => b.copyWith(nodes: mutable));
+    _moveNodeAt(index, target);
   }
 
   /// Reordena arrastrando una tarjeta hasta la posición de otra.
@@ -1748,21 +1745,36 @@ class BentoCanvasNotifier extends Notifier<BentoCanvasState> {
     final toIndex = state.nodes.indexWhere((n) => n.id == targetId);
     if (fromIndex == -1 || toIndex == -1) return;
 
-    final mutable = List<BentoNode>.of(state.nodes);
-    final item = mutable.removeAt(fromIndex);
-    mutable.insert(toIndex, item);
-    _replaceActiveNotebook((b) => b.copyWith(nodes: mutable));
+    _moveNodeAt(fromIndex, toIndex);
+  }
+
+  void _moveNodeAt(int fromIndex, int toIndex) {
+    _replaceActiveNotebook((book) {
+      final nodes = List<BentoNode>.of(book.nodes);
+      nodes.insert(toIndex, nodes.removeAt(fromIndex));
+      final now = DateTime.now().toUtc();
+      final previous = book.orderUpdatedAt;
+      final changedAt = previous == null || now.isAfter(previous)
+          ? now
+          : previous.add(const Duration(milliseconds: 1));
+      return book.copyWith(nodes: nodes, orderUpdatedAt: changedAt);
+    });
   }
 
   /// Cambia directamente el tamaño en la retícula Bento de una tarjeta.
   void resizeNode(String nodeId, {int? colSpan, int? rowSpan}) {
+    final node = state.nodes.where((n) => n.id == nodeId).firstOrNull;
+    if (node == null || state.isHiddenSurpriseForViewer(node)) return;
+    final width = (colSpan ?? node.colSpan).clamp(1, 2);
+    final height = (rowSpan ?? node.rowSpan).clamp(1, 20);
+    if (width == node.colSpan && height == node.rowSpan) return;
     final now = DateTime.now();
     _replaceActiveNotebook((b) {
       final updated = b.nodes.map((n) {
         if (n.id != nodeId) return n;
         return n.copyWith(
-          colSpan: (colSpan ?? n.colSpan).clamp(1, 2),
-          rowSpan: (rowSpan ?? n.rowSpan).clamp(1, 20),
+          colSpan: width,
+          rowSpan: height,
           updatedAt: now,
         );
       }).toList(growable: false);

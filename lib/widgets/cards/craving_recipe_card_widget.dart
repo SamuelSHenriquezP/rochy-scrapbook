@@ -70,6 +70,7 @@ class CravingRecipeCardWidget extends ConsumerWidget {
                       width: double.infinity,
                       child: EditorialImage(
                         imageUrl: payload.imageUrl,
+                        frame: node.mediaFrame,
                         fallbackScene: EditorialFallbackScene.cafeSunlit,
                       ),
                     ),
@@ -212,6 +213,7 @@ class CravingRecipeCardWidget extends ConsumerWidget {
                       height: 40,
                       child: EditorialImage(
                         imageUrl: payload.imageUrl,
+                        frame: node.mediaFrame,
                         fallbackScene: EditorialFallbackScene.cafeSunlit,
                       ),
                     ),
@@ -299,6 +301,7 @@ class CravingRecipeCardWidget extends ConsumerWidget {
                         height: 32,
                         child: EditorialImage(
                           imageUrl: payload.imageUrl,
+                          frame: node.mediaFrame,
                           fallbackScene: EditorialFallbackScene.cafeSunlit,
                         ),
                       ),

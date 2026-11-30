@@ -71,6 +71,7 @@ class PolaroidThreadCardWidget extends ConsumerWidget {
           _ResolvedThreadItem(
             imageUrl: payload.items[i].imageUrl,
             caption: payload.items[i].caption,
+            frame: payload.items[i].frame,
             fallbackScene: _sceneForIndex(i),
           ),
       ];
@@ -492,11 +493,13 @@ class _ResolvedThreadItem {
     required this.imageUrl,
     required this.caption,
     required this.fallbackScene,
+    this.frame = const PhotoStripFrame(),
   });
 
   final String imageUrl;
   final String caption;
   final EditorialFallbackScene fallbackScene;
+  final PhotoStripFrame frame;
 }
 
 class _ThreadLayoutPlan {
@@ -682,6 +685,7 @@ class _MiniThreadedPolaroid extends StatelessWidget {
               borderRadius: BorderRadius.circular(2),
               child: EditorialImage(
                 imageUrl: item.imageUrl,
+                frame: item.frame,
                 fallbackScene: item.fallbackScene,
               ),
             ),
@@ -865,6 +869,7 @@ class _PolaroidThreadModal extends StatelessWidget {
                               borderRadius: BorderRadius.circular(4),
                               child: EditorialImage(
                                 imageUrl: item.imageUrl,
+                                frame: item.frame,
                                 fallbackScene: item.fallbackScene,
                               ),
                             ),

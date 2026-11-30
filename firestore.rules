@@ -16,7 +16,8 @@ service cloud.firestore {
     }
     function validBook(bookId, mode) {
       return request.resource.data.keys().hasAll(['ownerProfileId', 'sharingMode', 'entity', 'nodes', 'deletedNodeIds', 'updatedAt']) &&
-        request.resource.data.keys().hasOnly(['ownerProfileId', 'sharingMode', 'entity', 'nodes', 'deletedNodeIds', 'updatedAt']) &&
+        request.resource.data.keys().hasOnly(['ownerProfileId', 'sharingMode', 'entity', 'nodes', 'deletedNodeIds', 'updatedAt', 'orderUpdatedAt']) &&
+        (!('orderUpdatedAt' in request.resource.data) || request.resource.data.orderUpdatedAt is timestamp) &&
         request.resource.data.ownerProfileId is string &&
         request.resource.data.sharingMode in mode &&
         request.resource.data.entity is map && request.resource.data.nodes is list &&
@@ -109,7 +110,7 @@ service cloud.firestore {
           request.resource.data.entity.ownerAuthorId == resource.data.entity.ownerAuthorId &&
           (resource.data.ownerProfileId == profile() ||
            (resource.data.sharingMode == 'sharedEdit' &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nodes', 'deletedNodeIds', 'updatedAt'])));
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nodes', 'deletedNodeIds', 'updatedAt', 'orderUpdatedAt'])));
         allow delete: if member(room) && resource.data.ownerProfileId == profile();
 
         match /surprises/{author}/entries/{node} {

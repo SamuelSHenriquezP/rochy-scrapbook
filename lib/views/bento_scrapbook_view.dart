@@ -6,6 +6,7 @@ import '../models/bento_node.dart';
 import '../providers/bento_canvas_provider.dart';
 import '../services/rochy_backup_service.dart';
 import '../theme/rochy_theme.dart';
+import '../widgets/bento_order_picker.dart';
 import '../widgets/editors/couple_sync_sheet.dart';
 import '../widgets/editors/entity_editor_sheet.dart';
 import '../widgets/editors/module_picker_sheet.dart';
@@ -218,16 +219,12 @@ class _HomeScrapbookTab extends ConsumerWidget {
                     ),
                   ),
                 if (canvas.isEditMode && !canvas.isActiveNotebookReadOnly)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      'Arrastra para mover · Tira de los bordes blancos',
-                      style: RochyTypography.metadata(
-                        theme.brandAccent,
-                        fontSize: 10.2,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                  TextButton.icon(
+                    onPressed: canvas.nodes.length < 2
+                        ? null
+                        : () => showBentoOrderPicker(context),
+                    icon: const Icon(Icons.reorder_rounded),
+                    label: const Text('Ordenar módulos'),
                   ),
                 AnimatedSize(
                   duration: const Duration(milliseconds: 240),
@@ -384,7 +381,12 @@ class _HomeScrapbookTab extends ConsumerWidget {
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
             sliver: SliverToBoxAdapter(
-              child: StaggeredBentoGrid(nodes: visibleNodes),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 960),
+                  child: StaggeredBentoGrid(nodes: visibleNodes),
+                ),
+              ),
             ),
           ),
           if (!canvas.isActiveNotebookReadOnly)

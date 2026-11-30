@@ -2,8 +2,10 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../models/bento_node.dart';
 import '../providers/bento_canvas_provider.dart';
 import '../services/rochy_account_service.dart';
+import '../services/rochy_cloud_sync_service.dart';
 import '../services/rochy_protected_media.dart';
 
 /// Variante artística offline-first cuando no hay red disponible o la imagen carga.
@@ -23,15 +25,28 @@ class EditorialImage extends ConsumerWidget {
     required this.fallbackScene,
     this.fit = BoxFit.cover,
     this.alignment = Alignment.center,
+    this.frame,
   });
 
   final String imageUrl;
   final EditorialFallbackScene fallbackScene;
   final BoxFit fit;
   final Alignment alignment;
+  final PhotoStripFrame? frame;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final currentFrame = frame;
+    if (currentFrame == null || currentFrame.isDefault) {
+      return _buildImage(fit, alignment);
+    }
+    return MediaFrameViewport(frame: currentFrame, builder: _buildImage);
+  }
+
+  Widget _buildImage(BoxFit fit, Alignment alignment) {
+    if (imageUrl.startsWith(RochyCloudSyncService.pendingMediaPrefix)) {
+      return const _UnavailableImage(message: 'Foto pendiente de sincronizar');
+    }
     if (RochyProtectedMedia.isProtected(imageUrl)) {
       return _ProtectedEditorialImage(
           source: imageUrl, fit: fit, alignment: alignment);
@@ -96,6 +111,32 @@ class EditorialImage extends ConsumerWidget {
   }
 }
 
+/// The image and the video use the same fit, zoom and position as the editor.
+class MediaFrameViewport extends StatelessWidget {
+  const MediaFrameViewport(
+      {super.key, required this.frame, required this.builder});
+
+  final PhotoStripFrame frame;
+  final Widget Function(BoxFit fit, Alignment alignment) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final child = builder(frame.contain ? BoxFit.contain : BoxFit.cover,
+        Alignment(-frame.x, -frame.y));
+    if (frame.zoom == 1) return child;
+    return LayoutBuilder(builder: (context, bounds) {
+      final margin = (frame.zoom - 1).abs() / 2;
+      return ClipRect(
+        child: Transform.translate(
+          offset: Offset(frame.x * margin * bounds.maxWidth,
+              frame.y * margin * bounds.maxHeight),
+          child: Transform.scale(scale: frame.zoom, child: child),
+        ),
+      );
+    });
+  }
+}
+
 class _ProtectedEditorialImage extends ConsumerStatefulWidget {
   const _ProtectedEditorialImage(
       {required this.source, required this.fit, required this.alignment});
@@ -114,18 +155,26 @@ class _ProtectedEditorialImageState
   String? _source;
   @override
   Widget build(BuildContext context) {
-    final uid = ref.watch(rochyAccountProvider).uid;
-    if (_bytes == null || _identity != uid || _source != widget.source) {
-      _identity = uid;
+    final account = ref.watch(rochyAccountProvider);
+    final config =
+        ref.watch(bentoCanvasProvider.select((state) => state.cloudConfig));
+    final identity =
+        '${account.uid}:${account.authorId}:${config.projectId}:${config.storageBucket}';
+    if (_bytes == null || _identity != identity || _source != widget.source) {
+      _identity = identity;
       _source = widget.source;
-      _bytes = ref
-          .read(rochyProtectedMediaProvider)
-          .bytes(widget.source, ref.read(bentoCanvasProvider).cloudConfig);
+      _bytes =
+          ref.read(rochyProtectedMediaProvider).bytes(widget.source, config);
     }
     return FutureBuilder<Uint8List>(
         future: _bytes,
         builder: (context, snapshot) {
-          if (snapshot.hasError) return const _UnavailableImage();
+          if (snapshot.hasError) {
+            return _UnavailableImage(
+              message: 'Reintentar imagen',
+              retry: () => setState(() => _bytes = null),
+            );
+          }
           if (snapshot.connectionState != ConnectionState.done ||
               !snapshot.hasData) {
             return const Center(
@@ -140,21 +189,34 @@ class _ProtectedEditorialImageState
 }
 
 class _UnavailableImage extends StatelessWidget {
-  const _UnavailableImage();
+  const _UnavailableImage({
+    this.message = 'Imagen no disponible',
+    this.retry,
+  });
 
   @override
-  Widget build(BuildContext context) => const ColoredBox(
-        color: Color(0xFFEFE8DF),
+  Widget build(BuildContext context) => GestureDetector(
+      onTap: retry,
+      child: ColoredBox(
+        color: const Color(0xFFEFE8DF),
         child: Center(
             child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.broken_image_outlined, color: Color(0xFF705E54)),
-                  SizedBox(height: 6),
-                  Text('Imagen no disponible',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF705E54))),
+                  Icon(
+                      retry == null
+                          ? Icons.broken_image_outlined
+                          : Icons.refresh,
+                      color: const Color(0xFF705E54)),
+                  const SizedBox(height: 6),
+                  Text(message,
+                      style: const TextStyle(
+                          fontSize: 12, color: Color(0xFF705E54))),
                 ]))),
-      );
+      ));
+
+  final String message;
+  final VoidCallback? retry;
 }
 
 class _OfflineSceneCanvas extends StatelessWidget {

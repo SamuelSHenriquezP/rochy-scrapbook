@@ -351,7 +351,6 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
   String? _resizingNodeId;
   String? _draggingNodeId;
   String? _holdPreviewNodeId;
-  DateTime _lastReorderAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
@@ -397,7 +396,7 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
     List<BentoNode> nodes,
     double totalWidth,
   ) {
-    final colWidth = ((totalWidth - _gap) / 2.0).clamp(110.0, 600.0);
+    final colWidth = math.max(0.0, (totalWidth - _gap) / 2);
     final colY = <double>[0.0, 0.0];
     final rects = <String, Rect>{};
 
@@ -439,11 +438,8 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
         : BentoRelationHighlight.normal;
   }
 
-  void _handleHoverReorder(String draggedId, String targetId) {
+  void _handleDropReorder(String draggedId, String targetId) {
     if (draggedId == targetId) return;
-    final now = DateTime.now();
-    if (now.difference(_lastReorderAt).inMilliseconds < 180) return;
-    _lastReorderAt = now;
     HapticFeedback.selectionClick();
     ref.read(bentoCanvasProvider.notifier).reorderNode(draggedId, targetId);
   }
@@ -756,8 +752,8 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
                             });
                           }
                         },
-                        onHoverTarget: (draggedId) =>
-                            _handleHoverReorder(draggedId, node.id),
+                        onDropTarget: (draggedId) =>
+                            _handleDropReorder(draggedId, node.id),
                         onDelete: () => _deleteWithUndo(context, node),
                         child: cardVisual,
                       ),
@@ -883,7 +879,7 @@ class _BentoWidgetSlot extends ConsumerStatefulWidget {
     required this.onHoldStarted,
     required this.onMoveStarted,
     required this.onDragEnded,
-    required this.onHoverTarget,
+    required this.onDropTarget,
     required this.onDelete,
     required this.child,
   });
@@ -906,7 +902,7 @@ class _BentoWidgetSlot extends ConsumerStatefulWidget {
   final VoidCallback onHoldStarted;
   final VoidCallback onMoveStarted;
   final VoidCallback onDragEnded;
-  final ValueChanged<String> onHoverTarget;
+  final ValueChanged<String> onDropTarget;
   final VoidCallback onDelete;
   final Widget child;
 
@@ -1151,18 +1147,8 @@ class _BentoWidgetSlotState extends ConsumerState<_BentoWidgetSlot> {
     );
 
     return DragTarget<String>(
-      onWillAcceptWithDetails: (details) {
-        if (details.data != node.id && widget.isDraggingAny) {
-          widget.onHoverTarget(details.data);
-          return true;
-        }
-        return details.data != node.id;
-      },
-      onAcceptWithDetails: (details) {
-        if (widget.isDraggingAny) {
-          widget.onHoverTarget(details.data);
-        }
-      },
+      onWillAcceptWithDetails: (details) => details.data != node.id,
+      onAcceptWithDetails: (details) => widget.onDropTarget(details.data),
       builder: (context, candidateData, rejectedData) {
         // Manijas de tamaño FUERA del Draggable y estrictamente dentro de la tarjeta
         // para que ni el scroll ni el arrastre roben el gesto al cambiar el tamaño.
@@ -1170,6 +1156,18 @@ class _BentoWidgetSlotState extends ConsumerState<_BentoWidgetSlot> {
           fit: StackFit.expand,
           children: <Widget>[
             interactiveChild,
+            if (candidateData.isNotEmpty && widget.isDraggingAny)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(node.borderRadius),
+                      border:
+                          Border.all(color: widget.theme.brandAccent, width: 3),
+                    ),
+                  ),
+                ),
+              ),
             // Generous hit areas claim the pointer immediately and stay outside
             // the card Draggable. The corner owns the bottom-right overlap.
             if (showWidgetFrame && widget.rect.height > 80)

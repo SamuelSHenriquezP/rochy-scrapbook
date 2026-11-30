@@ -49,6 +49,8 @@ class RochySecureSyncService extends RochyCloudSyncService {
   }
 
   RochyNotebook _book(SecureDocument doc) => RochyNotebook(
+        orderUpdatedAt:
+            DateTime.tryParse(doc.data['orderUpdatedAt'] as String? ?? ''),
         entity: BentoEntity.fromJson(
                 Map<String, dynamic>.from(doc.data['entity'] as Map))
             .copyWith(
@@ -67,6 +69,8 @@ class RochySecureSyncService extends RochyCloudSyncService {
         'entity': book.entity.toJson(),
         'nodes': book.nodes.map((n) => n.toJson()).toList(),
         'deletedNodeIds': deleted.toList()..sort(),
+        if (book.orderUpdatedAt != null)
+          'orderUpdatedAt': book.orderUpdatedAt!.toUtc(),
         'updatedAt': DateTime.now().toUtc(),
       };
 
@@ -434,6 +438,15 @@ class RochySecureSyncService extends RochyCloudSyncService {
       final old = Map<String, dynamic>.from(targetDoc.data)
         ..remove('updatedAt');
       final comparable = Map<String, dynamic>.from(next)..remove('updatedAt');
+      final orderAt = book.orderUpdatedAt;
+      if (orderAt != null) {
+        comparable['orderUpdatedAt'] = orderAt.toUtc().toIso8601String();
+        final stored = old['orderUpdatedAt'] as String?;
+        if (stored != null) {
+          old['orderUpdatedAt'] =
+              DateTime.tryParse(stored)?.toUtc().toIso8601String() ?? stored;
+        }
+      }
       if (jsonEncode(_canonical(old)) != jsonEncode(_canonical(comparable))) {
         await api.write(target, next, revision: targetDoc.revision);
         changed++;

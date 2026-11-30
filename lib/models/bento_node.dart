@@ -93,7 +93,7 @@ enum BentoNodeType {
         BentoNodeType.loveLetter => 'Nota breve sellada que se abre al tocar',
         BentoNodeType.habitChips => 'Nube de pequeños hábitos y gestos suyos',
         BentoNodeType.photoStrip =>
-          'Mini-álbum o tira collage de hasta 4 fotos',
+          'Mini-álbum o tira collage de hasta ${PhotoStripPayload.maxPhotos} fotos',
         BentoNodeType.moodPulse =>
           'Cómo estuvo hoy con ícono y nivel de energía',
         BentoNodeType.cravingRecipe => 'Bebida, plato o pedido exacto favorito',
@@ -372,24 +372,30 @@ class RochyNotebook {
   const RochyNotebook({
     required this.entity,
     required this.nodes,
+    this.orderUpdatedAt,
   });
 
   final BentoEntity entity;
   final List<BentoNode> nodes;
+  final DateTime? orderUpdatedAt;
 
   RochyNotebook copyWith({
     BentoEntity? entity,
     List<BentoNode>? nodes,
+    DateTime? orderUpdatedAt,
   }) {
     return RochyNotebook(
       entity: entity ?? this.entity,
       nodes: nodes ?? this.nodes,
+      orderUpdatedAt: orderUpdatedAt ?? this.orderUpdatedAt,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'entity': entity.toJson(),
         'nodes': nodes.map((n) => n.toJson()).toList(),
+        if (orderUpdatedAt != null)
+          'orderUpdatedAt': orderUpdatedAt!.toUtc().toIso8601String(),
       };
 
   factory RochyNotebook.fromJson(Map<String, dynamic> json) {
@@ -404,6 +410,8 @@ class RochyNotebook {
             ),
           )
           .toList(),
+      orderUpdatedAt:
+          DateTime.tryParse(json['orderUpdatedAt'] as String? ?? ''),
     );
   }
 }
@@ -430,6 +438,8 @@ class BentoNode {
     this.borderRadius = 24.0,
     this.titleScale = 1.0,
     this.isTitleBold = true,
+    this.mediaFrame = const PhotoStripFrame(),
+    this.showMediaLabels = true,
     this.isFavorite = false,
     this.authorId = '',
     this.isSurprise = false,
@@ -457,6 +467,8 @@ class BentoNode {
   final double borderRadius;
   final double titleScale;
   final bool isTitleBold;
+  final PhotoStripFrame mediaFrame;
+  final bool showMediaLabels;
   final bool isFavorite;
   final String authorId;
   final bool isSurprise;
@@ -609,6 +621,8 @@ class BentoNode {
     double? borderRadius,
     double? titleScale,
     bool? isTitleBold,
+    PhotoStripFrame? mediaFrame,
+    bool? showMediaLabels,
     bool? isFavorite,
     String? authorId,
     bool? isSurprise,
@@ -641,6 +655,8 @@ class BentoNode {
       borderRadius: borderRadius ?? this.borderRadius,
       titleScale: titleScale ?? this.titleScale,
       isTitleBold: isTitleBold ?? this.isTitleBold,
+      mediaFrame: mediaFrame ?? this.mediaFrame,
+      showMediaLabels: showMediaLabels ?? this.showMediaLabels,
       isFavorite: isFavorite ?? this.isFavorite,
       authorId: authorId ?? this.authorId,
       isSurprise: isSurprise ?? this.isSurprise,
@@ -673,6 +689,8 @@ class BentoNode {
       'borderRadius': borderRadius,
       'titleScale': titleScale,
       'isTitleBold': isTitleBold,
+      if (!mediaFrame.isDefault) 'mediaFrame': mediaFrame.toJson(),
+      if (!showMediaLabels) 'showMediaLabels': false,
       'isFavorite': isFavorite,
       'authorId': authorId,
       'isSurprise': isSurprise,
@@ -713,6 +731,11 @@ class BentoNode {
       borderRadius: (json['borderRadius'] as num?)?.toDouble() ?? 24.0,
       titleScale: (json['titleScale'] as num?)?.toDouble() ?? 1.0,
       isTitleBold: json['isTitleBold'] as bool? ?? true,
+      mediaFrame: json['mediaFrame'] is Map
+          ? PhotoStripFrame.fromJson(
+              Map<String, dynamic>.from(json['mediaFrame'] as Map))
+          : const PhotoStripFrame(),
+      showMediaLabels: json['showMediaLabels'] != false,
       isFavorite: json['isFavorite'] as bool? ?? false,
       authorId: json['authorId'] as String? ?? '',
       isSurprise: json['isSurprise'] as bool? ?? false,
@@ -1589,6 +1612,7 @@ class PhotoStripFrame {
       {this.zoom = 1, this.x = 0, this.y = 0, this.contain = false});
   final double zoom, x, y;
   final bool contain;
+  bool get isDefault => zoom == 1 && x == 0 && y == 0 && !contain;
 
   PhotoStripFrame copyWith(
           {double? zoom, double? x, double? y, bool? contain}) =>
@@ -1611,36 +1635,85 @@ class PhotoStripFrame {
 
 @immutable
 class PhotoStripPayload extends BentoPayload {
+  static const maxPhotos = 8;
+
   const PhotoStripPayload({
     required this.title,
     required this.imageUrls,
     this.caption = '',
     this.layoutMode = 'collage',
+    this.collageColumns = 0,
+    this.collageRows = const [],
     this.frames = const [],
+    this.photoCaptions = const [],
   });
 
   final String title;
   final List<String> imageUrls;
   final String caption;
   final String layoutMode;
+  final int collageColumns;
+  final List<int> collageRows;
   final List<PhotoStripFrame> frames;
+  final List<String> photoCaptions;
 
   PhotoStripFrame frameAt(int index) =>
       index < frames.length ? frames[index] : const PhotoStripFrame();
+  String captionAt(int index) =>
+      index < photoCaptions.length ? photoCaptions[index] : '';
+
+  List<int> resolveCollageRows({required int defaultColumns}) {
+    var remaining = imageUrls.length.clamp(0, maxPhotos);
+    final rows = <int>[];
+    for (final count in collageRows) {
+      if (remaining == 0) break;
+      final size = count.clamp(1, 4).clamp(1, remaining);
+      rows.add(size);
+      remaining -= size;
+    }
+    final columns = collageColumns >= 2 && collageColumns <= 4
+        ? collageColumns
+        : defaultColumns;
+    while (remaining > 0) {
+      final size = columns.clamp(1, remaining);
+      rows.add(size);
+      remaining -= size;
+    }
+    return rows;
+  }
+
+  PhotoStripPayload get withAvailablePhotos {
+    final indices = [
+      for (var i = 0; i < imageUrls.length && i < maxPhotos; i++)
+        if (imageUrls[i].trim().isNotEmpty) i,
+    ];
+    if (indices.length == imageUrls.length) return this;
+    return copyWith(
+      imageUrls: indices.map((i) => imageUrls[i]).toList(),
+      frames: indices.map(frameAt).toList(),
+      photoCaptions: indices.map(captionAt).toList(),
+    );
+  }
 
   PhotoStripPayload copyWith({
     String? title,
     List<String>? imageUrls,
     String? caption,
     String? layoutMode,
+    int? collageColumns,
+    List<int>? collageRows,
     List<PhotoStripFrame>? frames,
+    List<String>? photoCaptions,
   }) {
     return PhotoStripPayload(
       title: title ?? this.title,
       imageUrls: imageUrls ?? this.imageUrls,
       caption: caption ?? this.caption,
       layoutMode: layoutMode ?? this.layoutMode,
+      collageColumns: collageColumns ?? this.collageColumns,
+      collageRows: collageRows ?? this.collageRows,
       frames: frames ?? this.frames,
+      photoCaptions: photoCaptions ?? this.photoCaptions,
     );
   }
 
@@ -1650,22 +1723,39 @@ class PhotoStripPayload extends BentoPayload {
         'imageUrls': imageUrls,
         'caption': caption,
         'layoutMode': layoutMode,
+        if (collageColumns >= 2 && collageColumns <= 4)
+          'collageColumns': collageColumns,
+        if (collageRows.isNotEmpty) 'collageRows': collageRows,
         if (frames.isNotEmpty)
           'frames': frames.map((frame) => frame.toJson()).toList(),
+        if (photoCaptions.any((caption) => caption.isNotEmpty))
+          'photoCaptions': photoCaptions,
       };
 
   factory PhotoStripPayload.fromJson(Map<String, dynamic> json) {
+    final columns = json['collageColumns'];
     return PhotoStripPayload(
       title: json['title'] as String? ?? 'Mini-álbum',
       imageUrls:
           List<String>.from(json['imageUrls'] as List<dynamic>? ?? const []),
       caption: json['caption'] as String? ?? '',
       layoutMode: json['layoutMode'] as String? ?? 'collage',
+      collageColumns:
+          columns is int && columns >= 2 && columns <= 4 ? columns : 0,
+      collageRows: (json['collageRows'] as List? ?? const [])
+          .whereType<int>()
+          .where((size) => size >= 1 && size <= 4)
+          .take(maxPhotos)
+          .toList(),
+      photoCaptions: (json['photoCaptions'] as List? ?? const [])
+          .take(maxPhotos)
+          .map((value) => value is String ? value : '')
+          .toList(),
       frames: (json['frames'] as List? ?? const [])
-          .whereType<Map<Object?, Object?>>()
-          .take(4)
-          .map((frame) =>
-              PhotoStripFrame.fromJson(Map<String, dynamic>.from(frame)))
+          .take(maxPhotos)
+          .map((frame) => frame is Map
+              ? PhotoStripFrame.fromJson(Map<String, dynamic>.from(frame))
+              : const PhotoStripFrame())
           .toList(),
     );
   }
@@ -1937,30 +2027,39 @@ class PolaroidThreadItem {
   const PolaroidThreadItem({
     required this.imageUrl,
     this.caption = '',
+    this.frame = const PhotoStripFrame(),
   });
 
   final String imageUrl;
   final String caption;
+  final PhotoStripFrame frame;
 
   PolaroidThreadItem copyWith({
     String? imageUrl,
     String? caption,
+    PhotoStripFrame? frame,
   }) {
     return PolaroidThreadItem(
       imageUrl: imageUrl ?? this.imageUrl,
       caption: caption ?? this.caption,
+      frame: frame ?? this.frame,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'imageUrl': imageUrl,
         'caption': caption,
+        if (!frame.isDefault) 'frame': frame.toJson(),
       };
 
   factory PolaroidThreadItem.fromJson(Map<String, dynamic> json) {
     return PolaroidThreadItem(
       imageUrl: json['imageUrl'] as String? ?? '',
       caption: json['caption'] as String? ?? '',
+      frame: json['frame'] is Map
+          ? PhotoStripFrame.fromJson(
+              Map<String, dynamic>.from(json['frame'] as Map))
+          : const PhotoStripFrame(),
     );
   }
 }

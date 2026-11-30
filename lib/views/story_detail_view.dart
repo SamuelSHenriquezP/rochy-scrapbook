@@ -25,7 +25,9 @@ class StoryDetailView extends ConsumerWidget {
 
     final node = canvas.nodes.where((n) => n.id == nodeId).firstOrNull;
     final payload = node?.payload;
-    if (node == null || payload is! PhotoHeroPayload) {
+    if (node == null ||
+        payload is! PhotoHeroPayload ||
+        canvas.isHiddenSurpriseForViewer(node)) {
       return Scaffold(
         backgroundColor: theme.canvasBackground,
         appBar: AppBar(
@@ -63,6 +65,46 @@ class StoryDetailView extends ConsumerWidget {
             pinned: true,
             stretch: true,
             backgroundColor: theme.canvasBackground,
+            actions: [
+              if (payload.imageUrl.isNotEmpty)
+                IconButton.filled(
+                  tooltip: 'Ver foto completa',
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    barrierColor: Colors.black87,
+                    builder: (dialogContext) => Dialog.fullscreen(
+                      backgroundColor: Colors.black,
+                      child: SafeArea(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            InteractiveViewer(
+                              maxScale: 5,
+                              child: EditorialImage(
+                                imageUrl: payload.imageUrl,
+                                fit: BoxFit.contain,
+                                fallbackScene:
+                                    EditorialFallbackScene.cafeSunlit,
+                              ),
+                            ),
+                            Positioned(
+                              right: 12,
+                              top: 12,
+                              child: IconButton.filled(
+                                tooltip: 'Cerrar foto',
+                                onPressed: () =>
+                                    Navigator.of(dialogContext).pop(),
+                                icon: const Icon(Icons.close),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.fullscreen_rounded),
+                ),
+            ],
             leading: Padding(
               padding: const EdgeInsets.all(8),
               child: GestureDetector(
@@ -181,7 +223,8 @@ class StoryDetailView extends ConsumerWidget {
                       border: Border.all(color: theme.borderTint),
                       boxShadow: <BoxShadow>[
                         BoxShadow(
-                          color: const Color(0xFF2D1E16).withValues(alpha: 0.06),
+                          color:
+                              const Color(0xFF2D1E16).withValues(alpha: 0.06),
                           blurRadius: 18,
                           offset: const Offset(0, 8),
                         ),
@@ -257,7 +300,8 @@ class StoryDetailView extends ConsumerWidget {
                                 Icon(
                                   Icons.hub_rounded,
                                   size: 18,
-                                  color: theme.cardPrimaryText(linked.colorTheme),
+                                  color:
+                                      theme.cardPrimaryText(linked.colorTheme),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
@@ -272,8 +316,8 @@ class StoryDetailView extends ConsumerWidget {
                                 Icon(
                                   Icons.north_east_rounded,
                                   size: 16,
-                                  color:
-                                      theme.cardSecondaryText(linked.colorTheme),
+                                  color: theme
+                                      .cardSecondaryText(linked.colorTheme),
                                 ),
                               ],
                             ),

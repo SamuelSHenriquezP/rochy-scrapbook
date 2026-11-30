@@ -175,6 +175,41 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
   });
+  test('sync preserves the newest layout while merging content and new modules',
+      () async {
+    final f = CloudFixture('rochy');
+    addTearDown(f.account.dispose);
+    final first = textNode('Primero', id: 'first');
+    final second = textNode('Segundo', id: 'second');
+    final edited = second.copyWith(
+      payload: const QuotePayload(
+          quoteText: 'Editado sin conexión', contextLabel: ''),
+      updatedAt: DateTime(2026, 11, 29),
+    );
+    final local = sampleBook(
+            'ordered', 'samuel', NotebookSharingMode.sharedEdit,
+            nodes: [first, edited, textNode('Nuevo', id: 'new')])
+        .copyWith(orderUpdatedAt: DateTime.utc(2026, 11, 26));
+    final remote = local.copyWith(
+        nodes: [second, first], orderUpdatedAt: DateTime.utc(2026, 11, 28));
+    const path = 'secureCouples/sala-5314/notebooks/ordered';
+    f.records[path] = {
+      ...bookData(remote),
+      'orderUpdatedAt': remote.orderUpdatedAt,
+    };
+    final synced = (await f.sync([local])).mergedLocalNotebooks.single;
+    expect(synced.nodes.map((node) => node.id), ['second', 'first', 'new']);
+    expect(synced.nodes.first.displayTitle, contains('Editado sin conexión'));
+    expect(RochyNotebook.fromJson(synced.toJson()).orderUpdatedAt,
+        remote.orderUpdatedAt);
+    expect(
+        (await f.sync([synced]))
+            .mergedLocalNotebooks
+            .single
+            .nodes
+            .map((node) => node.id),
+        ['second', 'first', 'new']);
+  });
   test('shared surprise publishes only its notice and restores the author copy',
       () async {
     final fixture = CloudFixture('samuel');

@@ -93,7 +93,7 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
   int _originalBytes = 0;
   int _rotationQuarterTurns = 0;
   _CropAspectPreset _preset = _CropAspectPreset.free;
-  Rect _cropRect = const Rect.fromLTWH(0.06, 0.06, 0.88, 0.88);
+  Rect _cropRect = const Rect.fromLTWH(0, 0, 1, 1);
   _DragHandle _activeHandle = _DragHandle.none;
   Rect? _dragStartCrop;
   Offset? _dragStartLocal;
@@ -142,14 +142,14 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
       final targetNormRatio = preset.ratio! / _effectiveAspectRatio;
       final cx = _cropRect.center.dx;
       final cy = _cropRect.center.dy;
-      var w = _cropRect.width.clamp(0.25, 0.94);
+      var w = _cropRect.width.clamp(0.25, 1.0);
       var h = w / targetNormRatio;
-      if (h > 0.94) {
-        h = 0.94;
+      if (h > 1.0) {
+        h = 1.0;
         w = h * targetNormRatio;
       }
-      if (w > 0.94) {
-        w = 0.94;
+      if (w > 1.0) {
+        w = 1.0;
         h = w / targetNormRatio;
       }
       final left = (cx - w / 2).clamp(0.0, 1.0 - w);
@@ -162,7 +162,7 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
     HapticFeedback.selectionClick();
     setState(() {
       _rotationQuarterTurns = (_rotationQuarterTurns + 1) % 4;
-      _cropRect = const Rect.fromLTWH(0.06, 0.06, 0.88, 0.88);
+      _cropRect = const Rect.fromLTWH(0, 0, 1, 1);
     });
     if (_preset.ratio != null) _applyPreset(_preset);
   }
@@ -424,7 +424,7 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
                       ? null
                       : () {
                           _rotationQuarterTurns = 0;
-                          _cropRect = const Rect.fromLTWH(.06, .06, .88, .88);
+                          _cropRect = const Rect.fromLTWH(0, 0, 1, 1);
                           _applyPreset(widget.startSquare
                               ? _CropAspectPreset.square
                               : _CropAspectPreset.free);

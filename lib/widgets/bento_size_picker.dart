@@ -3,6 +3,62 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/bento_canvas_provider.dart';
 
+class BentoSizeControls extends StatelessWidget {
+  const BentoSizeControls({
+    super.key,
+    required this.columns,
+    required this.rows,
+    required this.onChanged,
+  });
+
+  final int columns;
+  final int rows;
+  final void Function(int columns, int rows) onChanged;
+
+  static const heights = ['Baja', 'Media', 'Alta', 'Muy alta', 'Extra alta'];
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final width in [1, 2])
+                ChoiceChip(
+                  avatar: Icon(width == 1
+                      ? Icons.view_column_outlined
+                      : Icons.view_agenda_outlined),
+                  label: Text(width == 1 ? 'Medio ancho' : 'Ancho completo'),
+                  selected: width == columns,
+                  onSelected: (_) => onChanged(width, rows),
+                ),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Text('Altura · $rows de 20',
+                    style: Theme.of(context).textTheme.labelLarge),
+              ),
+              IconButton.outlined(
+                tooltip: 'Más bajo',
+                icon: const Icon(Icons.remove_rounded),
+                onPressed: rows > 1 ? () => onChanged(columns, rows - 1) : null,
+              ),
+              const SizedBox(width: 8),
+              IconButton.outlined(
+                tooltip: 'Más alto',
+                icon: const Icon(Icons.add_rounded),
+                onPressed:
+                    rows < 20 ? () => onChanged(columns, rows + 1) : null,
+              ),
+            ],
+          ),
+        ],
+      );
+}
+
 Future<void> showBentoSizePicker(BuildContext context, String nodeId) =>
     showModalBottomSheet<void>(
       context: context,
@@ -16,15 +72,26 @@ class _BentoSizePicker extends ConsumerWidget {
   const _BentoSizePicker({required this.nodeId});
 
   final String nodeId;
-  static const _heights = ['Bajo', 'Normal', 'Alto', 'Grande', 'Extra alto'];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final nodes = ref.watch(bentoCanvasProvider).nodes;
+    final canvas = ref.watch(bentoCanvasProvider);
+    final nodes = canvas.nodes;
     final index = nodes.indexWhere((n) => n.id == nodeId);
     if (index < 0) return const SizedBox.shrink();
     final node = nodes[index];
+    if (canvas.isActiveNotebookReadOnly ||
+        canvas.isHiddenSurpriseForViewer(node)) {
+      return const SizedBox.shrink();
+    }
     final theme = ref.watch(activeRochyThemeProvider);
+    void changeSize(int columns, int rows) {
+      HapticFeedback.selectionClick();
+      ref
+          .read(bentoCanvasProvider.notifier)
+          .resizeNode(nodeId, colSpan: columns, rowSpan: rows);
+    }
+
     return SizedBox(
       height: MediaQuery.sizeOf(context).height * 0.75,
       child: Column(children: [
@@ -42,69 +109,12 @@ class _BentoSizePicker extends ConsumerWidget {
             ),
           ]),
         ),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(20, 0, 20, 10),
-          child: Text('Elige un tamaño. El cambio se guarda al instante.'),
-        ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: theme.ivorySurface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: theme.borderTint),
-            ),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    'Ajustar altura libremente (listas largas)',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: theme.inkPrimary,
-                    ),
-                  ),
-                ),
-                IconButton.outlined(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'Más bajo',
-                  onPressed: node.rowSpan > 1
-                      ? () {
-                          HapticFeedback.selectionClick();
-                          ref.read(bentoCanvasProvider.notifier).resizeNode(
-                                nodeId,
-                                rowSpan: node.rowSpan - 1,
-                              );
-                        }
-                      : null,
-                  icon: const Icon(Icons.remove_rounded, size: 18),
-                ),
-                const SizedBox(width: 6),
-                FilledButton.tonalIcon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: theme.brandAccent.withValues(alpha: 0.14),
-                    foregroundColor: theme.brandAccent,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                  ),
-                  onPressed: node.rowSpan < 20
-                      ? () {
-                          HapticFeedback.selectionClick();
-                          ref.read(bentoCanvasProvider.notifier).resizeNode(
-                                nodeId,
-                                rowSpan: node.rowSpan + 1,
-                              );
-                        }
-                      : null,
-                  icon: const Icon(Icons.add_rounded, size: 16),
-                  label: const Text('Más alto'),
-                ),
-              ],
-            ),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: BentoSizeControls(
+            columns: node.colSpan,
+            rows: node.rowSpan,
+            onChanged: changeSize,
           ),
         ),
         Expanded(
@@ -122,7 +132,7 @@ class _BentoSizePicker extends ConsumerWidget {
               final rows = i ~/ 2 + 1;
               final selected = node.colSpan == cols && node.rowSpan == rows;
               final label =
-                  '${cols == 1 ? 'Medio ancho' : 'Ancho completo'} · ${_heights[rows - 1]}';
+                  '${cols == 1 ? 'Medio ancho' : 'Ancho completo'} · ${BentoSizeControls.heights[rows - 1]}';
               return Semantics(
                 selected: selected,
                 button: true,
@@ -141,14 +151,7 @@ class _BentoSizePicker extends ConsumerWidget {
                   child: InkWell(
                     key: ValueKey('bento_size_${cols}x$rows'),
                     borderRadius: BorderRadius.circular(16),
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      ref.read(bentoCanvasProvider.notifier).resizeNode(
-                            nodeId,
-                            colSpan: cols,
-                            rowSpan: rows,
-                          );
-                    },
+                    onTap: () => changeSize(cols, rows),
                     child: Padding(
                       padding: const EdgeInsets.all(8),
                       child: Column(children: [

@@ -38,6 +38,9 @@ class _VideoMemoryCardWidgetState extends ConsumerState<VideoMemoryCardWidget> {
   VideoPlayerController? _controller;
   bool _initialized = false;
   bool _muted = true;
+  bool _showInlineVideo = false;
+  bool _opening = false;
+  Future<void>? _loading;
   ProtectedMediaPlayback? _protectedPlayback;
   int _loadGeneration = 0;
 
@@ -45,7 +48,9 @@ class _VideoMemoryCardWidgetState extends ConsumerState<VideoMemoryCardWidget> {
   void initState() {
     super.initState();
     _muted = widget.payload.autoPlayMuted;
-    _initController();
+    if (widget.payload.autoPlayMuted || widget.payload.thumbnailUrl.isEmpty) {
+      _ensureLoaded();
+    }
   }
 
   @override
@@ -53,8 +58,37 @@ class _VideoMemoryCardWidgetState extends ConsumerState<VideoMemoryCardWidget> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.payload.videoSource != widget.payload.videoSource) {
       _disposeController();
-      _initController();
+      _loading = null;
+      _showInlineVideo = false;
+      _muted = widget.payload.autoPlayMuted;
+      if (widget.payload.autoPlayMuted || widget.payload.thumbnailUrl.isEmpty) {
+        _ensureLoaded();
+      }
+    } else if (oldWidget.payload.autoPlayMuted !=
+        widget.payload.autoPlayMuted) {
+      _muted = widget.payload.autoPlayMuted;
+      _showInlineVideo = false;
+      final controller = _controller;
+      if (_initialized && controller != null) {
+        controller.setVolume(_muted ? 0 : 1);
+        if (_muted) {
+          controller.play();
+        } else {
+          controller.pause();
+        }
+      } else if (_muted) {
+        _ensureLoaded();
+      }
     }
+  }
+
+  Future<void> _ensureLoaded() {
+    if (_loading != null) return _loading!;
+    late final Future<void> load;
+    load = _initController().whenComplete(() {
+      if (identical(_loading, load)) _loading = null;
+    });
+    return _loading = load;
   }
 
   Future<void> _initController() async {
@@ -101,7 +135,7 @@ class _VideoMemoryCardWidgetState extends ConsumerState<VideoMemoryCardWidget> {
       if (widget.payload.autoPlayMuted) {
         await ctrl.play();
       }
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() => _initialized = true);
       }
     } catch (_) {
@@ -125,29 +159,52 @@ class _VideoMemoryCardWidgetState extends ConsumerState<VideoMemoryCardWidget> {
     super.dispose();
   }
 
-  void _toggleMute() {
+  Future<void> _toggleMute() async {
     HapticFeedback.selectionClick();
     final nextMuted = !_muted;
-    setState(() => _muted = nextMuted);
+    setState(() {
+      _muted = nextMuted;
+      _showInlineVideo = true;
+    });
+    if (!_initialized) await _ensureLoaded();
+    if (!mounted) return;
     _controller?.setVolume(nextMuted ? 0.0 : 1.0);
     if (_controller != null && !(_controller!.value.isPlaying)) {
       _controller!.play();
     }
   }
 
-  void _openVideoModal() {
-    HapticFeedback.lightImpact();
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.86),
-      builder: (dialogContext) => _VideoStoryModal(
-        payload: widget.payload,
-        theme: widget.theme,
-        sharedController: _controller,
-        isInitialized: _initialized,
-        initialCardMuted: _muted,
-      ),
-    );
+  Future<void> _openVideoModal() async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      HapticFeedback.lightImpact();
+      if (!_initialized) await _ensureLoaded();
+      if (!mounted) return;
+      if (!_initialized) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+            content: Text(
+                'El video no está disponible. Toca la tarjeta para reintentar.')));
+        return;
+      }
+      final wasPlaying = _controller?.value.isPlaying ?? false;
+      await showDialog<void>(
+        context: context,
+        barrierColor: Colors.black.withValues(alpha: 0.86),
+        builder: (dialogContext) => _VideoStoryModal(
+          payload: widget.payload,
+          theme: widget.theme,
+          sharedController: _controller,
+          isInitialized: _initialized,
+          initialCardMuted: _muted,
+        ),
+      );
+      if (mounted && !wasPlaying && !widget.payload.autoPlayMuted) {
+        await _controller?.pause();
+      }
+    } finally {
+      _opening = false;
+    }
   }
 
   @override
@@ -158,6 +215,10 @@ class _VideoMemoryCardWidgetState extends ConsumerState<VideoMemoryCardWidget> {
         : const Color(0xFF1A110C);
 
     final ctrl = _controller;
+    final showLabels = widget.node.showMediaLabels &&
+        (widget.payload.title.isNotEmpty ||
+            widget.payload.locationLabel.isNotEmpty ||
+            widget.payload.dateLabel.isNotEmpty);
 
     return BentoCardShell(
       theme: widget.theme,
@@ -174,26 +235,33 @@ class _VideoMemoryCardWidgetState extends ConsumerState<VideoMemoryCardWidget> {
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          if (_initialized && ctrl != null)
-            FittedBox(
-              fit: BoxFit.cover,
-              clipBehavior: Clip.hardEdge,
-              child: SizedBox(
-                width: ctrl.value.size.width,
-                height: ctrl.value.size.height,
-                child: VideoPlayer(ctrl),
+          if (_initialized &&
+              ctrl != null &&
+              (widget.payload.autoPlayMuted ||
+                  _showInlineVideo ||
+                  widget.payload.thumbnailUrl.isEmpty))
+            MediaFrameViewport(
+              frame: widget.node.mediaFrame,
+              builder: (fit, alignment) => FittedBox(
+                fit: fit,
+                alignment: alignment,
+                clipBehavior: Clip.hardEdge,
+                child: SizedBox(
+                  width: ctrl.value.size.width,
+                  height: ctrl.value.size.height,
+                  child: VideoPlayer(ctrl),
+                ),
               ),
             )
           else
             EditorialImage(
               imageUrl: widget.payload.thumbnailUrl,
               fallbackScene: EditorialFallbackScene.cinemaReel,
+              frame: widget.node.mediaFrame,
             ),
 
           // Gradiente inferior orgánico (solo si hay texto que resaltar)
-          if (widget.payload.title.isNotEmpty ||
-              widget.payload.locationLabel.isNotEmpty ||
-              widget.payload.dateLabel.isNotEmpty)
+          if (showLabels)
             DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -238,7 +306,7 @@ class _VideoMemoryCardWidgetState extends ConsumerState<VideoMemoryCardWidget> {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        _initialized ? 'En vivo' : 'Video',
+                        'Video',
                         style: RochyTypography.metadata(
                           const Color(0xFFFAF7F2),
                           fontSize: 10,
@@ -296,9 +364,7 @@ class _VideoMemoryCardWidgetState extends ConsumerState<VideoMemoryCardWidget> {
             ),
 
           // Pie editorial con título, lugar y fecha (solo si el usuario escribió alguno)
-          if (widget.payload.title.isNotEmpty ||
-              widget.payload.locationLabel.isNotEmpty ||
-              widget.payload.dateLabel.isNotEmpty)
+          if (showLabels)
             Positioned(
               left: 13,
               right: 13,
@@ -397,6 +463,7 @@ class _VideoStoryModalState extends State<_VideoStoryModal> {
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      constraints: const BoxConstraints(maxWidth: 760),
       child: Container(
         decoration: BoxDecoration(
           color: const Color(0xFF1F1713),
@@ -406,132 +473,145 @@ class _VideoStoryModalState extends State<_VideoStoryModal> {
           ),
         ),
         clipBehavior: Clip.antiAlias,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            AspectRatio(
-              aspectRatio: widget.isInitialized && ctrl != null
-                  ? ctrl.value.aspectRatio.clamp(0.65, 1.8)
-                  : 16 / 10,
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  if (widget.isInitialized && ctrl != null)
-                    VideoPlayer(ctrl)
-                  else
-                    EditorialImage(
-                      imageUrl: widget.payload.thumbnailUrl,
-                      fallbackScene: EditorialFallbackScene.cinemaReel,
-                    ),
-                  Positioned(
-                    top: 12,
-                    right: 12,
-                    child: IconButton.filled(
-                      style: IconButton.styleFrom(
-                        backgroundColor: Colors.black.withValues(alpha: 0.48),
-                        foregroundColor: const Color(0xFFFAF7F2),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              SizedBox(
+                height:
+                    (MediaQuery.sizeOf(context).height * .55).clamp(130, 510),
+                width: double.infinity,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[
+                    if (widget.isInitialized && ctrl != null)
+                      ColoredBox(
+                        color: Colors.black,
+                        child: FittedBox(
+                          fit: BoxFit.contain,
+                          child: SizedBox(
+                            width: ctrl.value.size.width,
+                            height: ctrl.value.size.height,
+                            child: VideoPlayer(ctrl),
+                          ),
+                        ),
+                      )
+                    else
+                      EditorialImage(
+                        imageUrl: widget.payload.thumbnailUrl,
+                        fallbackScene: EditorialFallbackScene.cinemaReel,
                       ),
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close_rounded, size: 18),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (widget.isInitialized && ctrl != null)
-              ValueListenableBuilder<VideoPlayerValue>(
-                valueListenable: ctrl,
-                builder: (context, value, _) {
-                  final total = value.duration.inMilliseconds;
-                  final pos = value.position.inMilliseconds;
-                  final progress =
-                      total > 0 ? (pos / total).clamp(0.0, 1.0) : 0.0;
-
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-                    child: Row(
-                      children: <Widget>[
-                        IconButton(
-                          onPressed: () {
-                            if (value.isPlaying) {
-                              ctrl.pause();
-                            } else {
-                              ctrl.play();
-                            }
-                          },
-                          icon: Icon(
-                            value.isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            color: const Color(0xFFFAF7F2),
-                          ),
+                    Positioned(
+                      top: 12,
+                      right: 12,
+                      child: IconButton.filled(
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.black.withValues(alpha: 0.48),
+                          foregroundColor: const Color(0xFFFAF7F2),
                         ),
-                        Expanded(
-                          child: Slider(
-                            value: progress,
-                            activeColor: widget.theme.terracotta,
-                            inactiveColor: Colors.white.withValues(alpha: 0.2),
-                            onChanged: (v) {
-                              ctrl.seekTo(
-                                Duration(milliseconds: (v * total).round()),
-                              );
-                            },
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () {
-                            setState(() => _muted = !_muted);
-                            ctrl.setVolume(_muted ? 0.0 : 1.0);
-                          },
-                          icon: Icon(
-                            _muted
-                                ? Icons.volume_off_rounded
-                                : Icons.volume_up_rounded,
-                            color: const Color(0xFFFAF7F2),
-                            size: 20,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    widget.payload.title,
-                    style: RochyTypography.cardSerifTitle(
-                      const Color(0xFFFAF7F2),
-                      fontSize: 20,
-                    ),
-                  ),
-                  if (widget.payload.caption.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: 6),
-                    Text(
-                      widget.payload.caption,
-                      style: RochyTypography.sansBody(
-                        const Color(0xFFFAF7F2).withValues(alpha: 0.8),
-                        fontSize: 13.5,
-                      ),
-                    ),
-                  ] else if (!widget.isInitialized) ...<Widget>[
-                    const SizedBox(height: 6),
-                    Text(
-                      'Adjunta un video desde tu galería o pega un enlace en el editor para reproducirlo aquí.',
-                      style: RochyTypography.sansBody(
-                        const Color(0xFFFAF7F2).withValues(alpha: 0.7),
-                        fontSize: 12.5,
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close_rounded, size: 18),
                       ),
                     ),
                   ],
-                ],
+                ),
               ),
-            ),
-          ],
+              if (widget.isInitialized && ctrl != null)
+                ValueListenableBuilder<VideoPlayerValue>(
+                  valueListenable: ctrl,
+                  builder: (context, value, _) {
+                    final total = value.duration.inMilliseconds;
+                    final pos = value.position.inMilliseconds;
+                    final progress =
+                        total > 0 ? (pos / total).clamp(0.0, 1.0) : 0.0;
+
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                      child: Row(
+                        children: <Widget>[
+                          IconButton(
+                            onPressed: () {
+                              if (value.isPlaying) {
+                                ctrl.pause();
+                              } else {
+                                ctrl.play();
+                              }
+                            },
+                            icon: Icon(
+                              value.isPlaying
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              color: const Color(0xFFFAF7F2),
+                            ),
+                          ),
+                          Expanded(
+                            child: Slider(
+                              value: progress,
+                              activeColor: widget.theme.terracotta,
+                              inactiveColor:
+                                  Colors.white.withValues(alpha: 0.2),
+                              onChanged: (v) {
+                                ctrl.seekTo(
+                                  Duration(milliseconds: (v * total).round()),
+                                );
+                              },
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () {
+                              setState(() => _muted = !_muted);
+                              ctrl.setVolume(_muted ? 0.0 : 1.0);
+                            },
+                            icon: Icon(
+                              _muted
+                                  ? Icons.volume_off_rounded
+                                  : Icons.volume_up_rounded,
+                              color: const Color(0xFFFAF7F2),
+                              size: 20,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      widget.payload.title,
+                      style: RochyTypography.cardSerifTitle(
+                        const Color(0xFFFAF7F2),
+                        fontSize: 20,
+                      ),
+                    ),
+                    if (widget.payload.caption.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 6),
+                      Text(
+                        widget.payload.caption,
+                        style: RochyTypography.sansBody(
+                          const Color(0xFFFAF7F2).withValues(alpha: 0.8),
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ] else if (!widget.isInitialized) ...<Widget>[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Adjunta un video desde tu galería o pega un enlace en el editor para reproducirlo aquí.',
+                        style: RochyTypography.sansBody(
+                          const Color(0xFFFAF7F2).withValues(alpha: 0.7),
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

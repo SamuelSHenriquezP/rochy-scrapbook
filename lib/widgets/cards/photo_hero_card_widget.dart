@@ -32,36 +32,6 @@ class PhotoHeroCardWidget extends ConsumerStatefulWidget {
 }
 
 class _PhotoHeroCardWidgetState extends ConsumerState<PhotoHeroCardWidget> {
-  ScrollPosition? _scrollPosition;
-  double _parallaxOffset = 0.0;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final nextPosition = Scrollable.maybeOf(context)?.position;
-    if (_scrollPosition != nextPosition) {
-      _scrollPosition?.removeListener(_updateParallax);
-      _scrollPosition = nextPosition;
-      _scrollPosition?.addListener(_updateParallax);
-      _updateParallax();
-    }
-  }
-
-  @override
-  void dispose() {
-    _scrollPosition?.removeListener(_updateParallax);
-    super.dispose();
-  }
-
-  void _updateParallax() {
-    final pos = _scrollPosition;
-    if (pos == null || !pos.hasPixels || !mounted) return;
-    final nextOffset = (pos.pixels * 0.08).clamp(-14.0, 14.0);
-    if ((nextOffset - _parallaxOffset).abs() > 0.3) {
-      setState(() => _parallaxOffset = nextOffset);
-    }
-  }
-
   void _openStoryDetail() {
     HapticFeedback.lightImpact();
     Navigator.of(context).push(
@@ -87,6 +57,10 @@ class _PhotoHeroCardWidgetState extends ConsumerState<PhotoHeroCardWidget> {
     final scrim = titleInk.computeLuminance() < .22
         ? const Color(0xFFFAF7F2)
         : const Color(0xFF1A110C);
+    final showLabels = widget.node.showMediaLabels &&
+        (widget.payload.title.isNotEmpty ||
+            widget.payload.locationLabel.isNotEmpty ||
+            widget.payload.dateLabel.isNotEmpty);
 
     return BentoCardShell(
       theme: widget.theme,
@@ -103,29 +77,17 @@ class _PhotoHeroCardWidgetState extends ConsumerState<PhotoHeroCardWidget> {
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          // Fotografía con Hero compartido y ligero desplazamiento parallax
           Hero(
             tag: 'hero_photo_${widget.node.id}',
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(widget.node.borderRadius),
-              child: Transform.translate(
-                offset: Offset(0, -_parallaxOffset),
-                child: Transform.scale(
-                  scale: 1.08,
-                  child: EditorialImage(
-                    imageUrl: widget.payload.imageUrl,
-                    fallbackScene: EditorialFallbackScene.cafeSunlit,
-                    alignment: const Alignment(0, -0.25),
-                  ),
-                ),
-              ),
+            child: EditorialImage(
+              imageUrl: widget.payload.imageUrl,
+              fallbackScene: EditorialFallbackScene.cafeSunlit,
+              frame: widget.node.mediaFrame,
             ),
           ),
 
           // Gradiente orgánico inferior (solo si hay texto que resaltar)
-          if (widget.payload.title.isNotEmpty ||
-              widget.payload.locationLabel.isNotEmpty ||
-              widget.payload.dateLabel.isNotEmpty)
+          if (showLabels)
             DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -142,9 +104,7 @@ class _PhotoHeroCardWidgetState extends ConsumerState<PhotoHeroCardWidget> {
             ),
 
           // Metadatos y título Serif incrustado (se adapta a tarjetas estrechas o verticales)
-          if (widget.payload.title.isNotEmpty ||
-              widget.payload.locationLabel.isNotEmpty ||
-              widget.payload.dateLabel.isNotEmpty)
+          if (showLabels)
             Positioned(
               left: 14,
               right: 14,
@@ -206,13 +166,16 @@ class _PhotoHeroCardWidgetState extends ConsumerState<PhotoHeroCardWidget> {
                                 widget
                                     .payload.dateLabel.isNotEmpty) ...<Widget>[
                               if (widget.payload.locationLabel.isNotEmpty)
-                                const Spacer(),
-                              Text(
-                                widget.payload.dateLabel,
-                                style: RochyTypography.metadata(
-                                  const Color(0xFFFAF7F2)
-                                      .withValues(alpha: 0.9),
-                                  fontSize: 11,
+                                const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  widget.payload.dateLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: RochyTypography.metadata(
+                                    titleInk.withValues(alpha: 0.9),
+                                    fontSize: 11,
+                                  ),
                                 ),
                               ),
                             ],

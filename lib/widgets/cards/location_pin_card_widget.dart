@@ -242,6 +242,7 @@ class LocationPinCardWidget extends ConsumerWidget {
             borderRadius: BorderRadius.circular(5),
             child: EditorialImage(
                 imageUrl: payload.imageUrl,
+                frame: node.mediaFrame,
                 fallbackScene: EditorialFallbackScene.handsSunday),
           )),
           const SizedBox(height: 6),

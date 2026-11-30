@@ -8,14 +8,18 @@ import '../../models/bento_node.dart';
 import '../../providers/bento_canvas_provider.dart';
 import '../../services/location_service.dart';
 import '../../theme/rochy_theme.dart';
+import '../bento_size_picker.dart';
 import '../editorial_image.dart';
-import '../cards/photo_strip_card_widget.dart' show PhotoStripTile;
+import '../cards/bento_card_shell.dart' show BentoRelationHighlight;
+import '../cards/photo_strip_card_widget.dart'
+    show PhotoStripCardWidget, PhotoStripTile;
 import '../map_location_picker_sheet.dart';
 import '../rochy_color_picker.dart';
 import '../rochy_sketch_pad.dart';
 import '../staggered_bento_grid.dart';
 import 'keepsake_entries_editor.dart';
 import 'module_history_dialog.dart';
+import 'photo_strip_preview_tile.dart';
 import 'rochy_photo_crop_sheet.dart';
 import 'rochy_video_trim_sheet.dart';
 
@@ -160,6 +164,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   late final TextEditingController _secondaryCtrl;
   late final TextEditingController _tertiaryCtrl;
   late final TextEditingController _bodyCtrl;
+  late final TextEditingController _photographerNoteCtrl;
+  late final TextEditingController _videoPosterCtrl;
   late final TextEditingController _mediaLinkCtrl;
   late final TextEditingController _itemsCtrl;
   late final TextEditingController _tagsCtrl;
@@ -176,7 +182,13 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   int? _customTextColorHex;
   List<String> _stripImages = <String>[];
   String _stripLayout = 'collage';
+  int _stripColumns = 0;
+  List<int> _stripRows = [];
+  int _selectedStripPhoto = 0;
+  bool _pickingStripPhotos = false;
+  bool _previewStripLayout = false;
   List<PhotoStripFrame> _stripFrames = [];
+  List<String> _stripCaptions = [];
   bool _showPreview = false;
   bool _manualSize = false;
   String _moodKey = 'sunny';
@@ -209,8 +221,10 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   List<WardrobeItem> _wardrobeItems = <WardrobeItem>[];
   late String _videoSource;
   String _rawPickedVideoPath = '';
-  String _videoThumbnailPath = '';
   int _videoDurationSeconds = 12;
+  late PhotoStripFrame _mediaFrame;
+  late bool _showMediaLabels;
+  List<CheckListItem> _checkItems = [];
   DateTime? _surpriseUnlockAt;
   String _answerSamuel = '';
   String _answerRochy = '';
@@ -230,6 +244,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     _colSpan = existing?.colSpan ?? _defaultColSpan(widget.type);
     _rowSpan = existing?.rowSpan ?? _defaultRowSpan(widget.type);
     _manualSize = existing != null;
+    _mediaFrame = existing?.mediaFrame ?? const PhotoStripFrame();
+    _showMediaLabels = existing?.showMediaLabels ?? true;
     _colorTheme = existing?.colorTheme ?? _defaultColor(widget.type);
     _customBgColorHex = existing?.customBgColorHex;
     _useGradient = existing?.useGradient ?? false;
@@ -312,10 +328,13 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           ter = p.locationLabel;
           body = p.caption;
           _videoSource = p.videoSource;
-          _videoThumbnailPath = p.thumbnailUrl;
           _videoDurationSeconds =
               p.durationSeconds > 0 ? p.durationSeconds : 12;
-          media = p.videoSource;
+          if (p.videoSource.startsWith('http://') ||
+              p.videoSource.startsWith('https://')) {
+            media = p.videoSource;
+            _videoSource = '';
+          }
           _autoPlayMuted = p.autoPlayMuted;
           _latitude = p.latitude;
           _longitude = p.longitude;
@@ -324,6 +343,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           sec = p.microText;
           ter = p.recordedDateLabel;
           body = p.backSubtitle;
+          media = p.voiceNoteLabel;
           _iconKey = p.iconKey;
           _localAudioPath = p.localAudioPath;
         case final QuotePayload p:
@@ -333,12 +353,13 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         case final AudioNotePayload p:
           t = p.title;
           sec = p.subtitle;
+          ter = p.recordedAtLabel;
           media = p.coverImageUrl;
           _localAudioPath = p.localAudioPath;
         case final CheckListPayload p:
           t = p.title;
           sec = p.footerHint;
-          items = p.items.map((e) => e.text).join('\n');
+          _checkItems = List.of(p.items);
         case final LocationPinPayload p:
           t = p.placeName;
           sec = p.caption;
@@ -372,7 +393,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           _rating = p.rating;
         case final GiftWishPayload p:
           t = p.title;
-          items = p.items.map((e) => e.text).join('\n');
+          _checkItems = List.of(p.items);
         case final LoveLetterPayload p:
           t = p.title;
           sec = p.previewLine;
@@ -383,11 +404,15 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           sec = p.footnote;
           items = p.habits.join('\n');
         case final PhotoStripPayload p:
+          final photos = p.withAvailablePhotos;
           t = p.title;
           sec = p.caption;
-          _stripImages = List<String>.of(p.imageUrls);
+          _stripImages = List.of(photos.imageUrls);
           _stripLayout = p.layoutMode;
-          _stripFrames = List.generate(_stripImages.length, p.frameAt);
+          _stripColumns = p.collageColumns;
+          _stripRows = List.of(p.collageRows);
+          _stripFrames = List.generate(_stripImages.length, photos.frameAt);
+          _stripCaptions = List.generate(_stripImages.length, photos.captionAt);
         case final MoodPulsePayload p:
           t = p.title;
           sec = p.dateLabel;
@@ -485,6 +510,12 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     _tertiaryCtrl = TextEditingController(text: ter)
       ..addListener(_refreshPreview);
     _bodyCtrl = TextEditingController(text: body)..addListener(_refreshPreview);
+    _photographerNoteCtrl = TextEditingController(
+        text: payload is PhotoHeroPayload ? payload.photographerNote : '')
+      ..addListener(_refreshPreview);
+    _videoPosterCtrl = TextEditingController(
+        text: payload is VideoMemoryPayload ? payload.thumbnailUrl : '')
+      ..addListener(_refreshPreview);
     _mediaLinkCtrl = TextEditingController(text: media)
       ..addListener(_refreshPreview);
     _itemsCtrl = TextEditingController(text: items)
@@ -503,9 +534,6 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   }
 
   void _refreshPreview() {
-    if (widget.type == BentoNodeType.videoMemory && _useLinkSource) {
-      _videoSource = _mediaLinkCtrl.text.trim();
-    }
     if (_useLinkSource &&
         (widget.type == BentoNodeType.photoHero ||
             widget.type == BentoNodeType.videoMemory)) {
@@ -539,6 +567,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     _secondaryCtrl.dispose();
     _tertiaryCtrl.dispose();
     _bodyCtrl.dispose();
+    _photographerNoteCtrl.dispose();
+    _videoPosterCtrl.dispose();
     _mediaLinkCtrl.dispose();
     _itemsCtrl.dispose();
     _tagsCtrl.dispose();
@@ -651,49 +681,11 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         .toList();
   }
 
-  List<CheckListItem> _mergePreservedItems(
-    List<String> lines,
-    List<CheckListItem>? previous, {
-    required String prefix,
-    bool defaultFirstHighlighted = false,
-  }) {
-    final prev = previous ?? const <CheckListItem>[];
-    final usedPrevIndices = <int>{};
-    final usedIds = <String>{};
-    final stamp = DateTime.now().microsecondsSinceEpoch;
-    var seq = 0;
-
-    return List<CheckListItem>.generate(lines.length, (i) {
-      final text = lines[i];
-      CheckListItem? matched;
-      for (var pIdx = 0; pIdx < prev.length; pIdx++) {
-        if (!usedPrevIndices.contains(pIdx) && prev[pIdx].text.trim() == text) {
-          usedPrevIndices.add(pIdx);
-          matched = prev[pIdx];
-          break;
-        }
-      }
-
-      String id;
-      if (matched != null &&
-          matched.id.isNotEmpty &&
-          !usedIds.contains(matched.id)) {
-        id = matched.id;
-      } else {
-        do {
-          id = '${prefix}_${stamp}_${seq++}';
-        } while (usedIds.contains(id));
-      }
-      usedIds.add(id);
-
-      return CheckListItem(
-        id: id,
-        text: text,
-        isHighlighted:
-            matched?.isHighlighted ?? (defaultFirstHighlighted && i == 0),
-      );
-    });
-  }
+  List<CheckListItem> get _savedCheckItems => [
+        for (final item in _checkItems)
+          if (item.text.trim().isNotEmpty)
+            item.copyWith(text: item.text.trim()),
+      ];
 
   BentoPayload _buildPayload() {
     final t = _titleCtrl.text.trim();
@@ -715,38 +707,28 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           rating: _rating,
           note: body,
           kind: _vintageTicketKind),
-      BentoNodeType.photoHero => () {
-          final prev =
-              existingPayload is PhotoHeroPayload ? existingPayload : null;
-          return PhotoHeroPayload(
-            imageUrl: media,
-            title: t,
-            dateLabel: sec,
-            locationLabel: ter,
-            storyBody: body,
-            photographerNote: prev?.photographerNote ?? '',
-            latitude: _latitude,
-            longitude: _longitude,
-          );
-        }(),
-      BentoNodeType.videoMemory => () {
-          final prev =
-              existingPayload is VideoMemoryPayload ? existingPayload : null;
-          return VideoMemoryPayload(
-            title: t,
-            videoSource: _videoSource.isNotEmpty ? _videoSource : media,
-            dateLabel: sec,
-            locationLabel: ter,
-            caption: body,
-            thumbnailUrl: _videoThumbnailPath.isNotEmpty
-                ? _videoThumbnailPath
-                : (prev?.thumbnailUrl ?? ''),
-            durationSeconds: _videoDurationSeconds,
-            autoPlayMuted: _autoPlayMuted,
-            latitude: _latitude,
-            longitude: _longitude,
-          );
-        }(),
+      BentoNodeType.photoHero => PhotoHeroPayload(
+          imageUrl: media,
+          title: t,
+          dateLabel: sec,
+          locationLabel: ter,
+          storyBody: body,
+          photographerNote: _photographerNoteCtrl.text.trim(),
+          latitude: _latitude,
+          longitude: _longitude,
+        ),
+      BentoNodeType.videoMemory => VideoMemoryPayload(
+          title: t,
+          videoSource: _useLinkSource ? media : _videoSource,
+          dateLabel: sec,
+          locationLabel: ter,
+          caption: body,
+          thumbnailUrl: _videoPosterCtrl.text.trim(),
+          durationSeconds: _videoDurationSeconds,
+          autoPlayMuted: _autoPlayMuted,
+          latitude: _latitude,
+          longitude: _longitude,
+        ),
       BentoNodeType.flipDetail => () {
           final prev =
               existingPayload is FlipDetailPayload ? existingPayload : null;
@@ -754,7 +736,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             title: t,
             microText: sec,
             iconKey: _iconKey,
-            voiceNoteLabel: prev?.voiceNoteLabel ?? '',
+            voiceNoteLabel: media,
             recordedDateLabel: ter.isEmpty
                 ? (_localAudioPath.isNotEmpty ? 'Audio guardado' : '')
                 : ter,
@@ -802,7 +784,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             subtitle: sec,
             coverImageUrl: media,
             durationSeconds: prev?.durationSeconds ?? 28,
-            recordedAtLabel: prev?.recordedAtLabel ?? '',
+            recordedAtLabel: ter,
             localAudioPath: _localAudioPath,
             waveformSamples: prev?.waveformSamples ??
                 const <double>[
@@ -829,21 +811,11 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                 ],
           );
         }(),
-      BentoNodeType.checkList => () {
-          final prev =
-              existingPayload is CheckListPayload ? existingPayload : null;
-          final lines = _parseLines(_itemsCtrl.text);
-          return CheckListPayload(
-            title: t,
-            footerHint: sec,
-            items: _mergePreservedItems(
-              lines,
-              prev?.items,
-              prefix: 'chk',
-              defaultFirstHighlighted: prev == null,
-            ),
-          );
-        }(),
+      BentoNodeType.checkList => CheckListPayload(
+          title: t,
+          footerHint: sec,
+          items: _savedCheckItems,
+        ),
       BentoNodeType.locationPin => () {
           final prev =
               existingPayload is LocationPinPayload ? existingPayload : null;
@@ -887,19 +859,10 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           rating: _rating,
           imageUrl: media,
         ),
-      BentoNodeType.giftWish => () {
-          final prev =
-              existingPayload is GiftWishPayload ? existingPayload : null;
-          final lines = _parseLines(_itemsCtrl.text);
-          return GiftWishPayload(
-            title: t,
-            items: _mergePreservedItems(
-              lines,
-              prev?.items,
-              prefix: 'wish',
-            ),
-          );
-        }(),
+      BentoNodeType.giftWish => GiftWishPayload(
+          title: t,
+          items: _savedCheckItems,
+        ),
       BentoNodeType.loveLetter => LoveLetterPayload(
           title: t,
           previewLine: sec,
@@ -913,11 +876,13 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         ),
       BentoNodeType.photoStrip => PhotoStripPayload(
           title: t,
-          imageUrls:
-              _stripImages.where((e) => e.trim().isNotEmpty).take(4).toList(),
+          imageUrls: List.of(_stripImages),
           caption: sec,
           layoutMode: _stripLayout,
+          collageColumns: _stripColumns,
+          collageRows: List.of(_stripRows),
           frames: List.of(_stripFrames),
+          photoCaptions: List.of(_stripCaptions),
         ),
       BentoNodeType.moodPulse => MoodPulsePayload(
           title: t,
@@ -1025,6 +990,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       textAlign: _textAlign,
       titleScale: _titleScale,
       isTitleBold: _isTitleBold,
+      mediaFrame: _mediaFrame,
+      showMediaLabels: _showMediaLabels,
       isFavorite: widget.existingNode?.isFavorite ?? false,
       authorId: _authorId,
       isSurprise: _isSurprise,
@@ -1097,14 +1064,183 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   }
 
   Future<void> _addPhotoToStrip(ImageSource source) async {
-    if (_stripImages.length >= 4) return;
+    if (_pickingStripPhotos ||
+        _stripImages.length >= PhotoStripPayload.maxPhotos) {
+      return;
+    }
     final path = await _pickAndCropCompressedPhoto(source);
     if (path == null || !mounted) return;
-    if (_stripImages.length >= 4) return;
-    setState(() {
+    setState(() => _appendStripPhotos([path]));
+  }
+
+  Future<void> _pickStripGallery() async {
+    final remaining = PhotoStripPayload.maxPhotos - _stripImages.length;
+    if (_pickingStripPhotos || remaining <= 0) return;
+    setState(() => _pickingStripPhotos = true);
+    try {
+      final paths = await ref
+          .read(mediaAndAuthServiceProvider)
+          .pickAndPersistImages(limit: remaining);
+      if (mounted && paths.isNotEmpty) {
+        setState(() => _appendStripPhotos(paths));
+      }
+    } finally {
+      if (mounted) setState(() => _pickingStripPhotos = false);
+    }
+  }
+
+  void _appendStripPhotos(Iterable<String> paths) {
+    final remaining = PhotoStripPayload.maxPhotos - _stripImages.length;
+    for (final path in paths.where((path) => path.isNotEmpty).take(remaining)) {
       _stripImages.add(path);
       _stripFrames.add(const PhotoStripFrame());
-    });
+      _stripCaptions.add('');
+    }
+  }
+
+  void _moveStripPhoto(int from, int to) {
+    _stripImages.insert(to, _stripImages.removeAt(from));
+    _stripFrames.insert(to, _stripFrames.removeAt(from));
+    _stripCaptions.insert(to, _stripCaptions.removeAt(from));
+    _selectedStripPhoto = to;
+  }
+
+  Widget _customStripRows() {
+    final payload = _buildPayload() as PhotoStripPayload;
+    final rows = payload.resolveCollageRows(defaultColumns: 2);
+    var remaining = _stripImages.length;
+    final controls = <Widget>[];
+    for (var i = 0; i < rows.length; i++) {
+      final limit = math.min(4, remaining);
+      controls.add(SizedBox(
+        width: 145,
+        child: InputDecorator(
+          decoration: InputDecoration(labelText: 'Fila ${i + 1}'),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<int>(
+              key: ValueKey('strip_row_$i'),
+              isDense: true,
+              isExpanded: true,
+              value: rows[i],
+              items: [
+                for (var count = 1; count <= limit; count++)
+                  DropdownMenuItem(
+                    value: count,
+                    child: Text(count == 1 ? '1 foto' : '$count fotos'),
+                  ),
+              ],
+              onChanged: (count) {
+                if (count == null) return;
+                final updated = List<int>.of(rows)..[i] = count;
+                setState(() => _stripRows = payload
+                    .copyWith(collageRows: updated)
+                    .resolveCollageRows(defaultColumns: 2));
+              },
+            ),
+          ),
+        ),
+      ));
+      remaining -= rows[i];
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FilterChip(
+          label: const Text('Personalizar filas'),
+          selected: _stripRows.isNotEmpty,
+          onSelected: (selected) => setState(() {
+            _stripRows = selected ? rows : [];
+            if (selected) _previewStripLayout = true;
+          }),
+        ),
+        if (_stripRows.isNotEmpty)
+          Wrap(spacing: 10, runSpacing: 8, children: controls),
+      ],
+    );
+  }
+
+  Widget _photoStripPreview(RochyThemeData theme) {
+    final node = _buildDraftNode();
+    final payload = node.payload as PhotoStripPayload;
+    final selected = _selectedStripPhoto;
+    final frame = payload.frameAt(selected);
+    void setFrame(PhotoStripFrame frame) =>
+        setState(() => _stripFrames[selected] = frame);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          _stripLayout == 'carousel'
+              ? 'Usa las flechas para cambiar de foto y arrástrala para encuadrarla.'
+              : 'Arrastra desde el icono para mover una foto. Tócala para ajustar el encuadre.',
+          style: RochyTypography.metadata(theme.inkSecondary, fontSize: 12),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          height: 230,
+          child: LayoutBuilder(builder: (context, bounds) {
+            final column = (bounds.maxWidth - 10) / 2;
+            return FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox(
+                width: node.colSpan == 2 ? bounds.maxWidth : column,
+                height: bentoTileHeight(node, column),
+                child: PhotoStripCardWidget(
+                  node: node,
+                  payload: payload,
+                  theme: theme,
+                  relationHighlight: BentoRelationHighlight.normal,
+                  showPaperGrain: false,
+                  onPreviewPageChanged: (index) =>
+                      setState(() => _selectedStripPhoto = index),
+                  editTile: (index, photo) => PhotoStripPreviewTile(
+                    key: ValueKey('strip_preview_photo_$index'),
+                    index: index,
+                    photo: photo,
+                    frame: payload.frameAt(index),
+                    selected: index == selected,
+                    accent: theme.brandAccent,
+                    onSelect: () => setState(() => _selectedStripPhoto = index),
+                    onFrameChanged: (frame) =>
+                        setState(() => _stripFrames[index] = frame),
+                    onMove: _stripLayout == 'carousel'
+                        ? null
+                        : (from, to) =>
+                            setState(() => _moveStripPhoto(from, to)),
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
+        _sectionLabel('Encuadre de foto ${selected + 1}', theme),
+        Slider(
+          key: const ValueKey('strip_preview_zoom'),
+          min: .5,
+          max: 3,
+          value: frame.zoom,
+          label: '${(frame.zoom * 100).round()} %',
+          onChanged: (zoom) => setFrame(frame.copyWith(zoom: zoom)),
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            FilterChip(
+              label: const Text('Foto completa'),
+              selected: frame.contain,
+              onSelected: (value) => setFrame(value
+                  ? const PhotoStripFrame(contain: true)
+                  : frame.copyWith(contain: false)),
+            ),
+            TextButton(
+              onPressed: () => setFrame(frame.copyWith(x: 0, y: 0, zoom: 1)),
+              child: const Text('Centrar foto'),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 
   Widget _photoStripEditor(RochyThemeData theme) {
@@ -1113,7 +1249,9 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          _sectionLabel('Fotos del carrete (máximo 4)', theme),
+          _sectionLabel(
+              'Fotos del carrete · ${_stripImages.length}/${PhotoStripPayload.maxPhotos}',
+              theme),
           if (_stripImages.isNotEmpty)
             ...List.generate(
                 _stripImages.length,
@@ -1125,7 +1263,12 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                               source: _stripImages[index],
                               frame: _stripFrames[index])),
                       title: Text('Foto ${index + 1}'),
-                      subtitle: const Text('Ajustar encuadre'),
+                      subtitle: Text(
+                          _stripCaptions[index].isEmpty
+                              ? 'Ajustar encuadre'
+                              : _stripCaptions[index],
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis),
                       onTap: () => _editStripFrame(index),
                       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                         IconButton(
@@ -1133,41 +1276,46 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                             icon: const Icon(Icons.arrow_upward),
                             onPressed: index == 0
                                 ? null
-                                : () => setState(() {
-                                      _stripImages.insert(index - 1,
-                                          _stripImages.removeAt(index));
-                                      _stripFrames.insert(index - 1,
-                                          _stripFrames.removeAt(index));
-                                    })),
+                                : () => setState(
+                                    () => _moveStripPhoto(index, index - 1))),
                         IconButton(
                             tooltip: 'Bajar foto',
                             icon: const Icon(Icons.arrow_downward),
                             onPressed: index + 1 == _stripImages.length
                                 ? null
-                                : () => setState(() {
-                                      _stripImages.insert(index + 1,
-                                          _stripImages.removeAt(index));
-                                      _stripFrames.insert(index + 1,
-                                          _stripFrames.removeAt(index));
-                                    })),
-                        IconButton(
-                            tooltip: 'Quitar foto',
-                            icon: const Icon(Icons.close),
-                            onPressed: () => setState(() {
-                                  _stripImages.removeAt(index);
-                                  _stripFrames.removeAt(index);
-                                })),
+                                : () => setState(
+                                    () => _moveStripPhoto(index, index + 1))),
+                        PopupMenuButton<String>(
+                          tooltip: 'Opciones de la foto',
+                          onSelected: (action) =>
+                              _changeStripPhoto(index, action),
+                          itemBuilder: (context) => const [
+                            PopupMenuItem(
+                                value: 'feature', child: Text('Destacar foto')),
+                            PopupMenuItem(
+                                value: 'caption',
+                                child: Text('Editar pie de foto')),
+                            PopupMenuItem(
+                                value: 'replace',
+                                child: Text('Reemplazar desde galería')),
+                            PopupMenuItem(
+                                value: 'link',
+                                child: Text('Reemplazar por enlace')),
+                            PopupMenuItem(
+                                value: 'remove', child: Text('Quitar foto')),
+                          ],
+                        ),
                       ]),
                     )),
-          if (_stripImages.length < 4) ...<Widget>[
+          if (_stripImages.length < PhotoStripPayload.maxPhotos) ...<Widget>[
             Row(
               children: <Widget>[
                 Expanded(
                   child: _WarmActionTile(
                     icon: Icons.photo_library_rounded,
-                    label: 'Galería',
+                    label: _pickingStripPhotos ? 'Cargando…' : 'Elegir fotos',
                     theme: theme,
-                    onTap: () => _addPhotoToStrip(ImageSource.gallery),
+                    onTap: _pickStripGallery,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -1220,11 +1368,13 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                   ),
                   onPressed: () {
                     final url = _mediaLinkCtrl.text.trim();
-                    if (url.isEmpty || _stripImages.length >= 4) return;
+                    if (url.isEmpty ||
+                        _stripImages.length >= PhotoStripPayload.maxPhotos) {
+                      return;
+                    }
                     HapticFeedback.selectionClick();
                     setState(() {
-                      _stripImages.add(url);
-                      _stripFrames.add(const PhotoStripFrame());
+                      _appendStripPhotos([url]);
                       _mediaLinkCtrl.clear();
                     });
                   },
@@ -1310,15 +1460,17 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               ),
               child: Row(
                 children: <Widget>[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: SizedBox(
-                      width: 48,
-                      height: 48,
-                      child: EditorialImage(
-                        imageUrl: _threadPhotos[i].imageUrl,
-                        fallbackScene: EditorialFallbackScene
-                            .values[i % EditorialFallbackScene.values.length],
+                  Tooltip(
+                    message: 'Encuadrar polaroid ${i + 1}',
+                    child: InkWell(
+                      onTap: () => _editThreadFrame(i),
+                      borderRadius: BorderRadius.circular(10),
+                      child: SizedBox.square(
+                        dimension: 48,
+                        child: PhotoStripTile(
+                          source: _threadPhotos[i].imageUrl,
+                          frame: _threadPhotos[i].frame,
+                        ),
                       ),
                     ),
                   ),
@@ -1482,7 +1634,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     );
   }
 
-  Future<void> _openVideoTrimmerOn(String sourceVideoPath) async {
+  Future<void> _openVideoTrimmerOn(String sourceVideoPath,
+      {bool replacing = false}) async {
     final trimmed = await showRochyVideoTrimSheet(
       context,
       ref,
@@ -1495,10 +1648,12 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     if (!mounted) return;
     setState(() {
       _videoSource = trimmed.videoPath;
-      _videoThumbnailPath = trimmed.thumbnailPath;
-      _videoDurationSeconds = trimmed.durationSeconds;
-      _mediaLinkCtrl.text = trimmed.videoPath;
       _useLinkSource = false;
+      if (replacing) _rawPickedVideoPath = sourceVideoPath;
+      if (replacing || _videoPosterCtrl.text.isEmpty) {
+        _videoPosterCtrl.text = trimmed.thumbnailPath;
+      }
+      _videoDurationSeconds = trimmed.durationSeconds;
     });
     _applyAspectRatioToGrid(ratio);
   }
@@ -1508,8 +1663,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     final service = ref.read(mediaAndAuthServiceProvider);
     final path = await service.pickAndPersistVideo(source: source);
     if (path == null || !mounted) return;
-    _rawPickedVideoPath = path;
-    await _openVideoTrimmerOn(path);
+    await _openVideoTrimmerOn(path, replacing: true);
   }
 
   Future<void> _toggleVoiceRecord() async {
@@ -1552,38 +1706,159 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
 
   Future<void> _editStripFrame(int index) async {
     final source = _stripImages[index];
-    var draft = _stripFrames[index];
-    final frame = await showDialog<PhotoStripFrame>(
+    final frame = await _editMediaFrame(
+        title: 'Encuadre de foto ${index + 1}',
+        source: source,
+        initial: _stripFrames[index]);
+    if (mounted &&
+        frame != null &&
+        index < _stripImages.length &&
+        _stripImages[index] == source) {
+      setState(() => _stripFrames[index] = frame);
+    }
+  }
+
+  Future<void> _editThreadFrame(int index) async {
+    final item = _threadPhotos[index];
+    final frame = await _editMediaFrame(
+      title: 'Encuadre de polaroid ${index + 1}',
+      source: item.imageUrl,
+      initial: item.frame,
+    );
+    if (mounted &&
+        frame != null &&
+        index < _threadPhotos.length &&
+        identical(_threadPhotos[index], item)) {
+      setState(() => _threadPhotos[index] = item.copyWith(frame: frame));
+    }
+  }
+
+  Future<void> _changeStripPhoto(int index, String action) async {
+    if (action == 'feature') {
+      setState(() {
+        _moveStripPhoto(index, 0);
+        _stripLayout = 'feature';
+      });
+      return;
+    }
+    final source = _stripImages[index];
+    if (action == 'remove') {
+      setState(() {
+        _stripImages.removeAt(index);
+        _stripFrames.removeAt(index);
+        _stripCaptions.removeAt(index);
+        if (index < _selectedStripPhoto) _selectedStripPhoto--;
+        _selectedStripPhoto =
+            _selectedStripPhoto.clamp(0, math.max(0, _stripImages.length - 1));
+      });
+      return;
+    }
+    String? value;
+    if (action == 'replace') {
+      value = await _pickAndCropCompressedPhoto(ImageSource.gallery);
+    } else {
+      final caption = action == 'caption';
+      var draft = caption ? _stripCaptions[index] : '';
+      value = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(caption ? 'Pie de foto' : 'Enlace de la foto'),
+          content: TextFormField(
+            initialValue: draft,
+            autofocus: true,
+            maxLines: caption ? 3 : 1,
+            onChanged: (text) => draft = text,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(draft.trim()),
+              child: const Text('Aplicar'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (!mounted ||
+        value == null ||
+        index >= _stripImages.length ||
+        _stripImages[index] != source) {
+      return;
+    }
+    if (action == 'link') {
+      final url = Uri.tryParse(value);
+      if (url == null ||
+          !url.hasAuthority ||
+          !(url.scheme == 'https' || url.scheme == 'http')) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Escribe un enlace válido de la foto.')));
+        return;
+      }
+    }
+    setState(() {
+      if (action == 'caption') {
+        _stripCaptions[index] = value!;
+      } else {
+        _stripImages[index] = value!;
+        _stripFrames[index] = const PhotoStripFrame();
+      }
+    });
+  }
+
+  Future<PhotoStripFrame?> _editMediaFrame({
+    required String title,
+    required String source,
+    required PhotoStripFrame initial,
+    Widget Function(PhotoStripFrame frame)? preview,
+  }) {
+    var draft = initial;
+    final availableWidth =
+        (MediaQuery.sizeOf(context).width - 128).clamp(120.0, 320.0);
+    final previewWidth = _colSpan == 2 ? availableWidth : availableWidth / 1.45;
+    final column = _colSpan == 2 ? previewWidth / 2 : previewWidth;
+    final previewHeight = bentoTileHeight(_buildDraftNode(), column);
+    final height = math.min(previewHeight, 200.0);
+    final width = previewWidth * (height / previewHeight);
+    return showDialog<PhotoStripFrame>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(builder: (context, update) {
         return AlertDialog(
-          title: Text('Encuadre de foto ${index + 1}'),
+          title: Text(title),
           scrollable: true,
           content: SizedBox(
               width: 320,
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 SizedBox(
-                    height: 180,
-                    width: double.infinity,
-                    child: LayoutBuilder(builder: (context, box) {
-                      return GestureDetector(
-                        onPanUpdate: (details) => update(() {
-                          draft = draft.copyWith(
-                            x: (draft.x + 2 * details.delta.dx / box.maxWidth)
-                                .clamp(-1.0, 1.0),
-                            y: (draft.y + 2 * details.delta.dy / box.maxHeight)
-                                .clamp(-1.0, 1.0),
-                          );
-                        }),
-                        child: PhotoStripTile(source: source, frame: draft),
-                      );
-                    })),
+                  width: width,
+                  height: height,
+                  child: LayoutBuilder(builder: (context, frameBox) {
+                    return GestureDetector(
+                      onPanUpdate: (details) => update(() {
+                        draft = draft.copyWith(
+                          x: (draft.x +
+                                  2 * details.delta.dx / frameBox.maxWidth)
+                              .clamp(-1.0, 1.0),
+                          y: (draft.y +
+                                  2 * details.delta.dy / frameBox.maxHeight)
+                              .clamp(-1.0, 1.0),
+                        );
+                      }),
+                      child: IgnorePointer(
+                          child: preview?.call(draft) ??
+                              PhotoStripTile(source: source, frame: draft)),
+                    );
+                  }),
+                ),
                 SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Mostrar foto completa'),
                     value: draft.contain,
-                    onChanged: (value) =>
-                        update(() => draft = draft.copyWith(contain: value))),
+                    onChanged: (value) => update(() => draft = value
+                        ? const PhotoStripFrame(contain: true)
+                        : draft.copyWith(contain: false))),
                 Text('Zoom ${(draft.zoom * 100).round()} %'),
                 Slider(
                     min: .5,
@@ -1595,7 +1870,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                     onPressed: () =>
                         update(() => draft = const PhotoStripFrame()),
                     icon: const Icon(Icons.restart_alt),
-                    label: const Text('Restablecer')),
+                    label: const Text('Centrar y restablecer')),
               ])),
           actions: [
             TextButton(
@@ -1608,12 +1883,151 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         );
       }),
     );
-    if (mounted &&
-        frame != null &&
-        index < _stripImages.length &&
-        _stripImages[index] == source) {
-      setState(() => _stripFrames[index] = frame);
-    }
+  }
+
+  Widget _frameControls(RochyThemeData theme, {bool video = false}) {
+    final source =
+        video ? _videoPosterCtrl.text.trim() : _mediaLinkCtrl.text.trim();
+    final hasMedia = source.isNotEmpty ||
+        (video &&
+            (_useLinkSource ? _mediaLinkCtrl.text.trim() : _videoSource)
+                .isNotEmpty);
+    return Wrap(spacing: 8, children: [
+      OutlinedButton.icon(
+        onPressed: !hasMedia
+            ? null
+            : () async {
+                final draft = _buildDraftNode();
+                final selected = await _editMediaFrame(
+                  title: video ? 'Encuadre del video' : 'Encuadre de la imagen',
+                  source: source,
+                  initial: _mediaFrame,
+                  preview: video && source.isEmpty
+                      ? (frame) => buildPolymorphicBentoCard(
+                            node: draft.copyWith(
+                                mediaFrame: frame, showMediaLabels: false),
+                            theme: theme,
+                            showPaperGrain: false,
+                          )
+                      : null,
+                );
+                if (mounted && selected != null) {
+                  setState(() => _mediaFrame = selected);
+                }
+              },
+        icon: const Icon(Icons.center_focus_strong_outlined),
+        label: Text(video ? 'Encuadrar video' : 'Encuadrar imagen'),
+      ),
+      if (!video && source.isNotEmpty)
+        TextButton.icon(
+          onPressed: () => _mediaLinkCtrl.clear(),
+          icon: const Icon(Icons.hide_image_outlined),
+          label: const Text('Quitar imagen'),
+        ),
+    ]);
+  }
+
+  Widget _mediaLabelsToggle(RochyThemeData theme) => _editorialSwitchTile(
+        title: 'Mostrar título, fecha y lugar sobre la tarjeta',
+        value: _showMediaLabels,
+        theme: theme,
+        onChanged: (value) => setState(() => _showMediaLabels = value),
+      );
+
+  Widget _checkItemsEditor(RochyThemeData theme,
+      {required String label, required String addLabel}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var index = 0; index < _checkItems.length; index++)
+          _checkItemRow(theme, index, label),
+        OutlinedButton.icon(
+          onPressed: () => setState(() {
+            _checkItems.add(CheckListItem(
+              id: 'item_${DateTime.now().microsecondsSinceEpoch}_${_checkItems.length}',
+              text: '',
+            ));
+          }),
+          icon: const Icon(Icons.add_rounded),
+          label: Text(addLabel),
+        ),
+      ],
+    );
+  }
+
+  Widget _checkItemRow(RochyThemeData theme, int index, String label) {
+    final item = _checkItems[index];
+    final wish = widget.type == BentoNodeType.giftWish;
+    void move(int offset) => setState(() {
+          _checkItems.insert(index + offset, _checkItems.removeAt(index));
+        });
+    return Container(
+      key: ValueKey('list_item_${item.id}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
+      decoration: BoxDecoration(
+        color: theme.ivorySurface,
+        border: Border.all(color: theme.borderTint),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              IconButton(
+                tooltip: wish
+                    ? (item.isHighlighted
+                        ? 'Marcar pendiente'
+                        : 'Marcar conseguido')
+                    : (item.isHighlighted
+                        ? 'Quitar destacado'
+                        : 'Destacar elemento'),
+                onPressed: () => setState(() => _checkItems[index] =
+                    item.copyWith(isHighlighted: !item.isHighlighted)),
+                icon: Icon(wish
+                    ? (item.isHighlighted
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked)
+                    : (item.isHighlighted
+                        ? Icons.star_rounded
+                        : Icons.star_border_rounded)),
+                color: theme.brandAccent,
+              ),
+              Expanded(
+                child: TextFormField(
+                  initialValue: item.text,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(labelText: '$label ${index + 1}'),
+                  onChanged: (text) => setState(() => _checkItems[index] =
+                      _checkItems[index].copyWith(text: text)),
+                ),
+              ),
+            ],
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              IconButton(
+                tooltip: 'Subir elemento',
+                onPressed: index == 0 ? null : () => move(-1),
+                icon: const Icon(Icons.arrow_upward_rounded),
+              ),
+              IconButton(
+                tooltip: 'Bajar elemento',
+                onPressed:
+                    index == _checkItems.length - 1 ? null : () => move(1),
+                icon: const Icon(Icons.arrow_downward_rounded),
+              ),
+              IconButton(
+                tooltip: 'Quitar elemento',
+                onPressed: () => setState(() => _checkItems.removeAt(index)),
+                icon: const Icon(Icons.delete_outline_rounded),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -1708,17 +2122,28 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                       ((bounds.maxWidth.clamp(220.0, 540.0) - 10) / 2);
                   final width =
                       previewNode.colSpan == 2 ? column * 2 + 10 : column;
-                  return FittedBox(
-                    fit: BoxFit.scaleDown,
+                  final height = bentoTileHeight(previewNode, column);
+                  final referenceHeight = bentoTileHeight(
+                      previewNode.copyWith(colSpan: 2, rowSpan: 4), column);
+                  final scale = math.min(bounds.maxWidth / (column * 2 + 10),
+                      bounds.maxHeight / math.max(height, referenceHeight));
+                  return Center(
                     child: SizedBox(
-                      width: width,
-                      height: bentoTileHeight(previewNode, column),
-                      child: IgnorePointer(
-                          child: buildPolymorphicBentoCard(
-                        node: previewNode,
-                        theme: theme,
-                        showPaperGrain: showPaperGrain,
-                      )),
+                      width: width * scale,
+                      height: height * scale,
+                      child: FittedBox(
+                        child: SizedBox(
+                          width: width,
+                          height: height,
+                          child: IgnorePointer(
+                            child: buildPolymorphicBentoCard(
+                              node: previewNode,
+                              theme: theme,
+                              showPaperGrain: showPaperGrain,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   );
                 }),
@@ -2160,11 +2585,33 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               theme,
               maxLines: 2),
           _editorialSwitchTile(
-            title: 'Reproducir en silencio en el lienzo',
+            title: 'Reproducir automáticamente y en silencio',
             value: _autoPlayMuted,
             theme: theme,
             onChanged: (v) => setState(() => _autoPlayMuted = v),
           ),
+          _sectionLabel('Portada y encuadre', theme),
+          _field('Imagen de portada por enlace', _videoPosterCtrl,
+              'https://...', theme),
+          Wrap(spacing: 8, children: [
+            OutlinedButton.icon(
+              onPressed: () async {
+                final path =
+                    await _pickAndCropCompressedPhoto(ImageSource.gallery);
+                if (mounted && path != null) _videoPosterCtrl.text = path;
+              },
+              icon: const Icon(Icons.image_outlined),
+              label: const Text('Elegir imagen de portada'),
+            ),
+            if (_videoPosterCtrl.text.isNotEmpty)
+              TextButton.icon(
+                onPressed: _videoPosterCtrl.clear,
+                icon: const Icon(Icons.hide_image_outlined),
+                label: const Text('Quitar portada'),
+              ),
+          ]),
+          _frameControls(theme, video: true),
+          _mediaLabelsToggle(theme),
         ];
 
       case BentoNodeType.photoHero:
@@ -2191,6 +2638,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               'https://...',
               theme,
             ),
+          _frameControls(theme),
+          _mediaLabelsToggle(theme),
           const SizedBox(height: 12),
           _field('Título del momento', _titleCtrl, 'Ej. Mañanas de sol y café',
               theme),
@@ -2200,6 +2649,9 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           _realLocationPickerTile(theme, isLocationPin: false),
           _field('Historia corta', _bodyCtrl, 'Cuenta el recuerdo…', theme,
               maxLines: 3),
+          _field('Crédito o nota de la foto', _photographerNoteCtrl,
+              'Ej. Foto tomada por Rochy', theme,
+              maxLines: 2),
         ];
 
       case BentoNodeType.flipDetail:
@@ -2239,6 +2691,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               theme),
           _field('Etiqueta o fecha de voz (opcional)', _tertiaryCtrl,
               'Ej. 12 oct · 0:18', theme),
+          _field('Nombre de la nota de voz', _mediaLinkCtrl,
+              'Ej. Su risa en el viaje', theme),
           _voiceRecorderTile(theme),
         ];
 
@@ -2296,6 +2750,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           ),
           _field('Artista o dedicatoria', _secondaryCtrl, 'Ej. La Vie En Rose',
               theme),
+          _field('Fecha o contexto del audio', _tertiaryCtrl,
+              'Ej. Nuestra primera llamada', theme),
           _voiceRecorderTile(theme),
           _sourceToggle(theme,
               phoneLabel: 'Portada del teléfono',
@@ -2315,14 +2771,14 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             )
           else
             _field('Link de carátula', _mediaLinkCtrl, 'https://...', theme),
+          _frameControls(theme),
         ];
 
       case BentoNodeType.checkList:
         return <Widget>[
           _field('Título', _titleCtrl, 'Ej. Detalles que amo', theme),
-          _field('Cosas que amas (una por línea)', _itemsCtrl,
-              'Su risa cuando olvida algo\nCómo ordena sus libros', theme,
-              maxLines: 5),
+          _checkItemsEditor(theme,
+              label: 'Detalle', addLabel: 'Añadir detalle'),
           _field('Nota al pie (opcional)', _secondaryCtrl,
               'Ej. Toca un detalle para destacarlo', theme),
         ];
@@ -2374,6 +2830,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               )
             else
               _field('Link de foto', _mediaLinkCtrl, 'https://...', theme),
+            _frameControls(theme),
             const SizedBox(height: 10),
             _field('Pie manuscrito', _secondaryCtrl, 'Ej. Caminatas de domingo',
                 theme),
@@ -2528,14 +2985,13 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               'https://...',
               theme,
             ),
+          _frameControls(theme),
         ];
 
       case BentoNodeType.giftWish:
         return <Widget>[
           _field('Título', _titleCtrl, 'Ej. Flores & Deseos', theme),
-          _field('Ideas (una por línea)', _itemsCtrl,
-              'Girasoles\nTaza artesanal', theme,
-              maxLines: 5),
+          _checkItemsEditor(theme, label: 'Idea', addLabel: 'Añadir idea'),
         ];
 
       case BentoNodeType.loveLetter:
@@ -2564,22 +3020,58 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           _sectionLabel('Distribución de las fotos', theme),
           Wrap(spacing: 8, runSpacing: 4, children: [
             for (final entry in const {
-              'collage': 'Cuadr?cula',
+              'collage': 'Collage',
               'feature': 'Foto destacada',
               'rows': 'Filas',
               'columns': 'Columnas',
-              'carousel': 'Deslizable',
+              'carousel': 'Carrusel',
             }.entries)
               ChoiceChip(
                   label: Text(entry.value),
                   selected: _stripLayout == entry.key,
-                  onSelected: (_) => setState(() => _stripLayout = entry.key)),
+                  onSelected: (_) => setState(() {
+                        _stripLayout = entry.key;
+                        if (_stripLayout == 'carousel') _selectedStripPhoto = 0;
+                      })),
           ]),
+          if (_stripLayout == 'collage') ...[
+            _sectionLabel('Fotos por fila', theme),
+            Wrap(spacing: 8, runSpacing: 4, children: [
+              for (final columns in [0, 2, 3, 4])
+                ChoiceChip(
+                  label:
+                      Text(columns == 0 ? 'Automático' : '$columns por fila'),
+                  selected: _stripColumns == columns && _stripRows.isEmpty,
+                  onSelected: (_) => setState(() {
+                    _stripColumns = columns;
+                    _stripRows = [];
+                  }),
+                ),
+            ]),
+            if (_stripImages.isNotEmpty) _customStripRows(),
+          ],
+          if (_stripImages.isNotEmpty) ...[
+            TextButton.icon(
+              onPressed: () => setState(() {
+                _previewStripLayout = !_previewStripLayout;
+                if (_previewStripLayout && _stripLayout == 'carousel') {
+                  _selectedStripPhoto = 0;
+                }
+              }),
+              icon: Icon(_previewStripLayout
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined),
+              label: Text(_previewStripLayout
+                  ? 'Ocultar distribución'
+                  : 'Ver distribución'),
+            ),
+            if (_previewStripLayout) _photoStripPreview(theme),
+          ],
           _photoStripEditor(theme),
           _field('Título del mini-álbum', _titleCtrl,
               'Ej. Domingo en el centro', theme),
           _field('Subtítulo o fecha (opcional)', _secondaryCtrl,
-              'Ej. 4 recuerdos de tarde', theme),
+              'Ej. Recuerdos de una tarde', theme),
         ];
 
       case BentoNodeType.moodPulse:
@@ -2699,6 +3191,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           else
             _field('Link de foto (opcional)', _mediaLinkCtrl, 'https://...',
                 theme),
+          _frameControls(theme),
         ];
 
       case BentoNodeType.planTicket:
@@ -3708,6 +4201,57 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             onChanged: (value) => setState(() => _titleScale = value)),
       ],
       if (_designPage == 2) ...[
+        _sectionLabel('Tamaño en el cuaderno', theme),
+        BentoSizeControls(
+          columns: _colSpan,
+          rows: _rowSpan,
+          onChanged: (columns, rows) => setState(() {
+            _manualSize = true;
+            _colSpan = columns;
+            _rowSpan = rows;
+          }),
+        ),
+        Slider(
+          value: _rowSpan.toDouble(),
+          min: 1,
+          max: 20,
+          divisions: 19,
+          label: 'Altura $_rowSpan',
+          onChanged: (value) => setState(() {
+            _manualSize = true;
+            _rowSpan = value.round();
+          }),
+        ),
+        _sectionLabel('Forma de las esquinas', theme),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          for (final (label, radius) in [
+            ('Rectas', 0.0),
+            ('Suaves', 12.0),
+            ('Redondas', 24.0),
+            ('Muy redondas', 36.0),
+          ])
+            ChoiceChip(
+              avatar: Container(
+                width: 19,
+                height: 16,
+                decoration: BoxDecoration(
+                  border: Border.all(color: theme.inkSecondary),
+                  borderRadius: BorderRadius.circular(radius / 4.5),
+                ),
+              ),
+              label: Text(label),
+              selected: _borderRadius == radius,
+              onSelected: (_) => setState(() => _borderRadius = radius),
+            ),
+        ]),
+        _sectionLabel('Radio de esquina · ${_borderRadius.round()} px', theme),
+        Slider(
+            value: _borderRadius,
+            min: 0,
+            max: 36,
+            divisions: 36,
+            label: '${_borderRadius.round()} px',
+            onChanged: (value) => setState(() => _borderRadius = value)),
         _sectionLabel('Acabado de la tarjeta', theme),
         Wrap(spacing: 8, runSpacing: 4, children: [
           for (final finish in BentoCardDesign.values)
@@ -3715,41 +4259,6 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                 label: Text(finish.label),
                 selected: _cardDesign == finish,
                 onSelected: (_) => setState(() => _cardDesign = finish)),
-        ]),
-        _sectionLabel('Esquinas ${_borderRadius.round()} px', theme),
-        Slider(
-            value: _borderRadius,
-            min: 0,
-            max: 36,
-            label: '${_borderRadius.round()} px',
-            onChanged: (value) => setState(() => _borderRadius = value)),
-        _sectionLabel('Ancho en el cuaderno', theme),
-        Wrap(spacing: 8, children: [
-          for (final width in [1, 2])
-            ChoiceChip(
-                label: Text(width == 1 ? 'Medio ancho' : 'Ancho completo'),
-                selected: _colSpan == width,
-                onSelected: (_) => setState(() {
-                      _manualSize = true;
-                      _colSpan = width;
-                    })),
-        ]),
-        _sectionLabel('Altura en el cuaderno', theme),
-        Wrap(spacing: 8, children: [
-          for (final height in [1, 2, 3, 4, 5])
-            ChoiceChip(
-                label: Text(const [
-                  'Baja',
-                  'Media',
-                  'Alta',
-                  'Muy alta',
-                  'Máxima'
-                ][height - 1]),
-                selected: _rowSpan == height,
-                onSelected: (_) => setState(() {
-                      _manualSize = true;
-                      _rowSpan = height;
-                    })),
         ]),
       ],
       const SizedBox(height: 12),

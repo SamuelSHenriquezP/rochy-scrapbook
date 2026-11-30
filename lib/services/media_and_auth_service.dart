@@ -57,26 +57,51 @@ class MediaAndAuthService {
         maxWidth: 1600,
         imageQuality: 88,
       );
-      if (picked == null) return null;
-      if (kIsWeb) {
-        return Uri.dataFromBytes(
-          await picked.readAsBytes(),
-          mimeType: picked.mimeType ?? _mimeForName(picked.name),
-        ).toString();
-      }
-
-      final dir = await ensureMediaDir();
-      final ext =
-          picked.path.contains('.') ? picked.path.split('.').last : 'jpg';
-      final targetPath =
-          '${dir.path}${Platform.pathSeparator}img_${DateTime.now().millisecondsSinceEpoch}.$ext';
-      final saved = await File(picked.path).copy(targetPath);
-      return saved.path;
+      return picked == null ? null : await _persistPickedImage(picked);
     } on MissingPluginException {
       return null;
     } catch (_) {
       return null;
     }
+  }
+
+  Future<List<String>> pickAndPersistImages({required int limit}) async {
+    if (limit < 1) return [];
+    final List<XFile> picked;
+    try {
+      picked = await _picker.pickMultiImage(
+        limit: limit,
+        maxWidth: 1600,
+        imageQuality: 88,
+      );
+    } catch (_) {
+      return [];
+    }
+    final saved = <String>[];
+    for (final image in picked.take(limit)) {
+      try {
+        saved.add(await _persistPickedImage(image));
+      } catch (_) {
+        // Keep the available photos if the picker loses access to one file.
+        continue;
+      }
+    }
+    return saved;
+  }
+
+  Future<String> _persistPickedImage(XFile image) async {
+    if (kIsWeb) {
+      return Uri.dataFromBytes(
+        await image.readAsBytes(),
+        mimeType: image.mimeType ?? _mimeForName(image.name),
+      ).toString();
+    }
+    final dir = await ensureMediaDir();
+    final extension = RegExp(r'\.[a-zA-Z0-9]{1,8}$').firstMatch(image.name);
+    final target =
+        '${dir.path}${Platform.pathSeparator}img_${DateTime.now().microsecondsSinceEpoch}${extension?.group(0) ?? '.jpg'}';
+    await image.saveTo(target);
+    return target;
   }
 
   /// Selecciona un video de la galería y lo copia al almacenamiento local.
