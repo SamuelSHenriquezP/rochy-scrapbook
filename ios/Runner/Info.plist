@@ -7,19 +7,19 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Rochy</string>
+	<string>US</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Rochy usa la cámara para capturar fotos y videos para tu cuaderno.</string>
+	<string>US usa la cámara para capturar fotos y videos para tu cuaderno.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Rochy usa tu ubicación para guardar recuerdos en su posición real en el mapa.</string>
+	<string>US usa tu ubicación para guardar recuerdos en su posición real en el mapa.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Rochy accede a tu galería para añadir fotos y videos especiales.</string>
+	<string>US accede a tu galería para añadir fotos y videos especiales.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Rochy guarda copias locales de tus recuerdos multimedia.</string>
+	<string>US guarda copias locales de tus recuerdos multimedia.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Rochy usa el micrófono para grabar notas de voz y videos con sonido.</string>
+	<string>US usa el micrófono para grabar notas de voz y videos con sonido.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Rochy usa Face ID para proteger la privacidad de tu cuaderno.</string>
+	<string>US usa Face ID para proteger la privacidad de tu cuaderno.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -27,7 +27,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>rochy</string>
+	<string>US</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

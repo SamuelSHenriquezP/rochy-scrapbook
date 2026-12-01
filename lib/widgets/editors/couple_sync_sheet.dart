@@ -387,7 +387,7 @@ class _CoupleSyncSheetBodyState extends ConsumerState<_CoupleSyncSheetBody> {
       await _refreshDriveBackups(silent: true);
       if (!mounted) return;
       _showSnack(
-        'Respaldo subido a Drive/Rochy Backups (${_formatBytes(uploaded.sizeBytes)}) ✓',
+        'Respaldo subido a Google Drive (${_formatBytes(uploaded.sizeBytes)}) ✓',
       );
     } catch (e) {
       if (!mounted) return;
@@ -713,7 +713,7 @@ class _CoupleSyncSheetBodyState extends ConsumerState<_CoupleSyncSheetBody> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      'Usa un proyecto Firebase con las reglas de acceso de Rochy instaladas.',
+                      'Usa un proyecto Firebase con las reglas de acceso de US instaladas.',
                       style: RochyTypography.metadata(
                         theme.inkSecondary,
                         fontSize: 10.5,
@@ -812,13 +812,13 @@ class _CoupleSyncSheetBodyState extends ConsumerState<_CoupleSyncSheetBody> {
     HapticFeedback.lightImpact();
     final code = canvas.cloudConfig.coupleRoomId.trim().toUpperCase();
     final msg =
-        '♥ Únete a nuestra sala en Rochy (${canvas.partnerBName} & ${canvas.partnerAName})\n\n'
-        'Abre Rochy → Ajustes / Modo Pareja → "Unirme con código" y pega:\n'
+        '♥ Únete a nuestra sala en US (${canvas.partnerBName} & ${canvas.partnerAName})\n\n'
+        'Abre US → Ajustes / Modo Pareja → "Unirme con código" y pega:\n'
         'Código: $code';
     await SharePlus.instance.share(
       ShareParams(
         text: msg,
-        subject: 'Invitación a nuestra sala en Rochy',
+        subject: 'Invitación a nuestra sala en US',
       ),
     );
   }

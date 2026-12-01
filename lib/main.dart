@@ -20,7 +20,7 @@ void main() {
   );
 }
 
-/// Raíz de la aplicación offline-first "Rochy".
+/// Raíz de la aplicación offline-first "US".
 class RochyApp extends ConsumerWidget {
   const RochyApp({super.key});
 
@@ -29,7 +29,7 @@ class RochyApp extends ConsumerWidget {
     final theme = ref.watch(activeRochyThemeProvider);
 
     return MaterialApp(
-      title: 'Rochy',
+      title: 'US',
       debugShowCheckedModeBanner: false,
       theme: theme.toMaterialTheme(),
       home: const RochyProfileGate(),

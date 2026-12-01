@@ -15,7 +15,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
-        android:label="Rochy"
+        android:label="US"
         android:name="${applicationName}"
         android:allowBackup="false"
         android:fullBackupContent="@xml/rochy_backup_rules"

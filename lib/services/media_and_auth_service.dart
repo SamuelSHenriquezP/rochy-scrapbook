@@ -272,7 +272,7 @@ class MediaAndAuthService {
   }
 
   Future<bool> authenticate({
-    String reason = 'Desbloquea tu cuaderno íntimo en Rochy',
+    String reason = 'Desbloquea tu cuaderno íntimo en US',
   }) async {
     try {
       return await _localAuth.authenticate(

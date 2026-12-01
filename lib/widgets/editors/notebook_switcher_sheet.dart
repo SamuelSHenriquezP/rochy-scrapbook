@@ -592,10 +592,10 @@ Future<void> _showQuickInviteDialog(
           ),
           onPressed: () async {
             Navigator.of(dialogContext).pop();
-            final msg = '♥ Únete a nuestro cuaderno "$bookName" en Rochy\n'
+            final msg = '♥ Únete a nuestro cuaderno "$bookName" en US\n'
                 'Código: $code';
             await SharePlus.instance.share(
-              ShareParams(text: msg, subject: 'Invitación a Rochy'),
+              ShareParams(text: msg, subject: 'Invitación a US'),
             );
           },
           icon: const Icon(Icons.share_rounded, size: 15),

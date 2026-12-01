@@ -17,7 +17,7 @@ import '../widgets/rochy_real_map_tab.dart';
 import '../widgets/editorial_image.dart';
 import '../widgets/staggered_bento_grid.dart';
 
-/// Pantalla principal de "Rochy".
+/// Pantalla principal de "US".
 ///
 /// Combina el lienzo Bento Scrapbook en la pestaña [Home] con vistas finitas y
 /// coherentes para [Moments] (grafo por etiquetas), [Map] (lugares con historia)
@@ -1224,7 +1224,7 @@ class _SettingsThemesTab extends ConsumerWidget {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(14),
                     child: Image.asset(
-                      'assets/icon/rochy_icon.png',
+                      'assets/icon/us_wave.png',
                       width: 50,
                       height: 50,
                       fit: BoxFit.cover,
@@ -1505,7 +1505,7 @@ class _SettingsThemesTab extends ConsumerWidget {
                       final ok = await ref
                           .read(mediaAndAuthServiceProvider)
                           .authenticate(
-                            reason: 'Activa el bloqueo privado en Rochy',
+                            reason: 'Activa el bloqueo privado en US',
                           );
                       if (ok) {
                         ref
@@ -1736,7 +1736,7 @@ class _BiometricLockScreen extends ConsumerWidget {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(24),
                   child: Image.asset(
-                    'assets/icon/rochy_icon.png',
+                    'assets/icon/us_wave.png',
                     width: 84,
                     height: 84,
                     fit: BoxFit.cover,
@@ -2092,7 +2092,7 @@ class _PortableBackupCardState extends ConsumerState<_PortableBackupCard> {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         const SnackBar(
           content: Text(
-            'Archivo inválido. Elige un respaldo .rochy.zip o .json de Rochy.',
+            'Archivo inválido. Elige un respaldo .rochy.zip o .json de US.',
           ),
         ),
       );

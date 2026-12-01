@@ -111,11 +111,17 @@ class _RochyProfileGateState extends ConsumerState<RochyProfileGate> {
       child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.favorite_rounded,
-                size: 42, color: Color(0xFFA85338)),
-            const SizedBox(height: 18),
-            Text('Nuestro Rochy',
-                style: Theme.of(context).textTheme.headlineMedium),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child:
+                  Image.asset('assets/icon/us_wave.png', width: 72, height: 72),
+            ),
+            const SizedBox(height: 10),
+            Text('US',
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineMedium
+                    ?.copyWith(letterSpacing: 2)),
             const SizedBox(height: 10),
             const Text(
                 'Elige tu perfil e introduce tu código de acceso. Este dispositivo quedará vinculado y se sincronizará automáticamente.',

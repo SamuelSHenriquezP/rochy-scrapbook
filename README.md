@@ -1,4 +1,4 @@
-# Rochy
+# US
 
 Cuaderno de recuerdos en Flutter con fotos, videos, notas de voz y ubicaciones
 guardadas en el dispositivo.
@@ -105,7 +105,7 @@ la subida y para que otro dispositivo pueda mostrar el archivo.
 
 La descarga autenticada desde la web necesita la configuración CORS del bucket
 además de las reglas de acceso. `storage.cors.json` conserva la configuración
-para los dos dominios publicados de Rochy; Firebase Hosting no la despliega por
+para los dos dominios publicados de US; Firebase Hosting no la despliega por
 sí solo. En otro entorno se aplica al bucket con `gcloud storage buckets update
 gs://rochy-172d1.firebasestorage.app --cors-file=storage.cors.json`.
 

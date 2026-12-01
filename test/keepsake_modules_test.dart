@@ -210,7 +210,7 @@ void main() {
     tester.view.physicalSize = const Size(500, 1300);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    const photo = 'assets/icon/rochy_icon.png';
+    const photo = 'assets/icon/us_wave.png';
     final media = _GalleryMedia(List.filled(5, photo));
     final container = ProviderContainer(
       overrides: [mediaAndAuthServiceProvider.overrideWithValue(media)],
@@ -357,7 +357,7 @@ void main() {
 
   testWidgets('eight photos fit the collage and open in the viewer',
       (tester) async {
-    const img = 'assets/icon/rochy_icon.png';
+    const img = 'assets/icon/us_wave.png';
     final sample =
         sampleKeepsakes().first.copyWith(type: BentoNodeType.photoStrip);
     for (final layout in [

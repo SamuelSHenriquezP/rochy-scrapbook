@@ -18,7 +18,7 @@ class RochyNotificationService {
   static const String _channelId = 'rochy_couple_updates';
   static const String _channelName = 'Cambios de tu pareja';
   static const String _channelDesc =
-      'Avisos cuando tu pareja agrega o edita tarjetas en Rochy.';
+      'Avisos cuando tu pareja agrega o edita tarjetas en US.';
 
   Future<void> ensureInitialized({bool requestPermission = false}) async {
     if (kIsWeb) return;
@@ -82,7 +82,7 @@ class RochyNotificationService {
             ? 'Editó o respondió una tarjeta en su cuaderno compartido.'
             : 'Actualizó $updatedNodes tarjetas en su cuaderno compartido.';
       } else {
-        body = 'Hizo un cambio en su espacio compartido de Rochy.';
+        body = 'Hizo un cambio en su espacio compartido de US.';
       }
 
       const androidDetails = AndroidNotificationDetails(
@@ -91,7 +91,7 @@ class RochyNotificationService {
         channelDescription: _channelDesc,
         importance: Importance.high,
         priority: Priority.high,
-        ticker: 'Rochy',
+        ticker: 'US',
       );
       const iosDetails = DarwinNotificationDetails(
         presentAlert: true,
@@ -103,7 +103,7 @@ class RochyNotificationService {
           DateTime.now().millisecondsSinceEpoch.remainder(100000);
       await _plugin.show(
         notificationId,
-        '$who actualizó Rochy ♥',
+        '$who actualizó US ♥',
         body,
         const NotificationDetails(android: androidDetails, iOS: iosDetails),
       );

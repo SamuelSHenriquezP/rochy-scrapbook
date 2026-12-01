@@ -290,7 +290,7 @@ class RochyBackupService {
         '${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
 
     final tempDir = await getTemporaryDirectory();
-    final outPath = _joinPath(tempDir.path, 'Rochy_Respaldo_$stamp.rochy.zip');
+    final outPath = _joinPath(tempDir.path, 'US_Respaldo_$stamp.rochy.zip');
     final outFile = File(outPath);
     if (await outFile.exists()) {
       await outFile.delete();
@@ -338,10 +338,10 @@ class RochyBackupService {
             name: _basename(file.path),
           ),
         ],
-        subject: 'Respaldo completo de Rochy',
-        title: 'Exportar respaldo Rochy',
+        subject: 'Respaldo completo de US',
+        title: 'Exportar respaldo de US',
         text:
-            'Archivo portable de Rochy con cuadernos, fotos, videos y notas de voz.',
+            'Archivo portable de US con cuadernos, fotos, videos y notas de voz.',
       ),
     );
   }

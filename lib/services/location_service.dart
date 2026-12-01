@@ -97,7 +97,7 @@ class LocationService {
       if (permission == LocationPermission.deniedForever) {
         return const LocationFetchResult(
           errorMessage:
-              'Permiso bloqueado en ajustes. Habilita la ubicación para Rochy.',
+              'Permiso bloqueado en ajustes. Habilita la ubicación para US.',
         );
       }
 
