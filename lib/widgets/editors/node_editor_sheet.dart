@@ -173,8 +173,10 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   late BentoColorTheme _colorTheme;
   int? _customBgColorHex;
   late bool _useGradient;
+  late BentoGradientDirection _gradientDirection;
   late double _borderRadius;
   late BentoCardDesign _cardDesign;
+  late BentoCardDetails _cardDetails;
   late BentoFontStyle _fontStyle;
   late BentoTextAlign _textAlign;
   late double _titleScale;
@@ -393,9 +395,12 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     _colorTheme = existing?.colorTheme ?? _defaultColor(widget.type);
     _customBgColorHex = existing?.customBgColorHex;
     _useGradient = existing?.useGradient ?? false;
+    _gradientDirection =
+        existing?.gradientDirection ?? BentoGradientDirection.diagonal;
     _borderRadius = (existing?.borderRadius ?? 24.0).clamp(0.0, 36.0);
     _customTextColorHex = existing?.customTextColorHex;
     _cardDesign = existing?.cardDesign ?? BentoCardDesign.editorial;
+    _cardDetails = existing?.cardDetails ?? const BentoCardDetails();
     _fontStyle = existing?.fontStyle ?? BentoFontStyle.editorialSerif;
     _textAlign = existing?.textAlign ?? BentoTextAlign.left;
     _titleScale = (existing?.titleScale ?? 1.0).clamp(.85, 1.25);
@@ -1176,8 +1181,10 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       customBgColorHex: _customBgColorHex,
       customTextColorHex: _customTextColorHex,
       useGradient: _useGradient,
+      gradientDirection: _gradientDirection,
       borderRadius: _borderRadius,
       cardDesign: _cardDesign,
+      cardDetails: _cardDetails,
       fontStyle: _fontStyle,
       textAlign: _textAlign,
       titleScale: _titleScale,
@@ -2564,7 +2571,6 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               ),
             ),
 
-          // Selector editorial de 2 pasos (sin morado por defecto de Material)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
             child: Container(
@@ -2600,8 +2606,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
 
           if (_step == 1)
             Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: _designTabs()),
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                child: _designTabs(theme)),
 
           // Contenido por partes con transición animada
           Expanded(
@@ -4523,32 +4529,104 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       _customBgColorHex = null;
       _customTextColorHex = null;
       _cardDesign = BentoCardDesign.editorial;
+      _cardDetails = const BentoCardDetails();
       _fontStyle = BentoFontStyle.editorialSerif;
       _textAlign = BentoTextAlign.left;
       _isTitleBold = true;
       _useGradient = false;
+      _gradientDirection = BentoGradientDirection.diagonal;
       _borderRadius = 24;
       _titleScale = 1;
     });
   }
 
-  Widget _designTabs() => Wrap(spacing: 8, runSpacing: 4, children: [
-        for (final (index, label, icon) in const [
-          (0, 'Colores', Icons.palette_outlined),
-          (1, 'Tipografía', Icons.text_fields),
-          (2, 'Acabado', Icons.dashboard_customize_outlined),
-        ])
-          ChoiceChip(
-              avatar: Icon(icon, size: 17),
-              label: Text(label),
-              selected: _designPage == index,
-              onSelected: (_) {
-                if (widget.scrollController.hasClients) {
-                  widget.scrollController.jumpTo(0);
-                }
-                setState(() => _designPage = index);
-              }),
-      ]);
+  Widget _designTabs(RochyThemeData theme) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.sandSurface,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (index, label, icon) in const [
+                (0, 'Colores', Icons.palette_outlined),
+                (1, 'Tipografía', Icons.text_fields_rounded),
+                (2, 'Acabado', Icons.dashboard_customize_outlined),
+              ])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: _DesignOption(
+                      theme: theme,
+                      label: label,
+                      icon: icon,
+                      selected: _designPage == index,
+                      tab: true,
+                      onTap: () {
+                        if (_designPage == index) return;
+                        HapticFeedback.selectionClick();
+                        if (widget.scrollController.hasClients) {
+                          widget.scrollController.jumpTo(0);
+                        }
+                        setState(() => _designPage = index);
+                      },
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+
+  Widget _designOptions(List<Widget> options) => LayoutBuilder(
+        builder: (context, constraints) {
+          final labelSize = MediaQuery.textScalerOf(context).scale(13);
+          final minimumWidth = 145 * math.max(1, labelSize / 13);
+          final columns = ((constraints.maxWidth + 8) / (minimumWidth + 8))
+              .floor()
+              .clamp(1, 4);
+          final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
+          return Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final option in options)
+                SizedBox(width: width, child: option),
+            ],
+          );
+        },
+      );
+
+  Widget _appearanceChoice<T>(
+    String title,
+    RochyThemeData theme,
+    T selected,
+    List<(T, String)> options,
+    ValueChanged<T> onChanged,
+  ) =>
+      Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _sectionLabel(title, theme),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final (value, label) in options)
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: selected == value,
+                    onSelected: (_) => onChanged(value),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
 
   List<Widget> _buildStep2DesignControls(RochyThemeData theme) {
     final node = _buildDraftNode();
@@ -4560,13 +4638,14 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       const SizedBox(height: 12),
       if (_designPage == 0) ...[
         _sectionLabel(fullMedia ? 'Color del marco' : 'Color de fondo', theme),
-        Wrap(spacing: 8, runSpacing: 8, children: [
+        _designOptions([
           for (final tone in BentoColorTheme.values)
-            ChoiceChip(
-              avatar: CircleAvatar(backgroundColor: theme.cardSurface(tone)),
-              label: Text(tone.label),
+            _DesignOption(
+              theme: theme,
+              swatch: theme.cardSurface(tone),
+              label: tone.label,
               selected: _customBgColorHex == null && _colorTheme == tone,
-              onSelected: (_) => setState(() {
+              onTap: () => setState(() {
                 _colorTheme = tone;
                 _customBgColorHex = null;
               }),
@@ -4585,16 +4664,34 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         ]),
         const SizedBox(height: 12),
         _sectionLabel('Color del texto', theme),
-        Wrap(spacing: 8, runSpacing: 6, children: [
-          ChoiceChip(
-              label: const Text('Automático'),
+        _designOptions([
+          _DesignOption(
+              theme: theme,
+              icon: Icons.auto_awesome_outlined,
+              label: 'Automático',
               selected: _customTextColorHex == null,
-              onSelected: (_) => setState(() => _customTextColorHex = null)),
-          OutlinedButton.icon(
+              onTap: () => setState(() => _customTextColorHex = null)),
+          for (final (label, color) in const [
+            ('Tinta café', Color(0xFF382923)),
+            ('Tinta verde', Color(0xFF28483B)),
+            ('Tinta crema', Color(0xFFFFF5E5)),
+          ])
+            _DesignOption(
+              theme: theme,
+              swatch: color,
+              label: label,
+              selected: _customTextColorHex == color.toARGB32(),
+              onTap: () =>
+                  setState(() => _customTextColorHex = color.toARGB32()),
+            ),
+        ]),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: OutlinedButton.icon(
               onPressed: () => _chooseDesignColor(theme, ink: true),
               icon: Icon(Icons.format_color_text, color: foreground),
-              label: const Text('Elegir color')),
-        ]),
+              label: const Text('Elegir color personalizado')),
+        ),
         if (!fullMedia &&
             _customTextColorHex != null &&
             RochyThemeData.contrastRatio(foreground, background) < 4.5)
@@ -4604,28 +4701,46 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                   'Este color puede ser difícil de leer sobre el fondo.',
                   style: TextStyle(color: theme.inkSecondary))),
         const SizedBox(height: 12),
-        _editorialSwitchTile(
-            title: 'Fondo degradado',
-            value: _useGradient,
-            theme: theme,
-            onChanged: (value) => setState(() => _useGradient = value)),
+        _sectionLabel('Degradado', theme),
+        _designOptions([
+          for (final (direction, label, icon) in const [
+            (null, 'Uniforme', Icons.rectangle_outlined),
+            (BentoGradientDirection.diagonal, 'Diagonal', Icons.north_west),
+            (
+              BentoGradientDirection.vertical,
+              'Vertical',
+              Icons.vertical_align_center
+            ),
+            (BentoGradientDirection.horizontal, 'Horizontal', Icons.swap_horiz),
+          ])
+            _DesignOption(
+              theme: theme,
+              label: label,
+              icon: icon,
+              selected: direction == null
+                  ? !_useGradient
+                  : _useGradient && _gradientDirection == direction,
+              onTap: () => setState(() {
+                _useGradient = direction != null;
+                _gradientDirection =
+                    direction ?? BentoGradientDirection.diagonal;
+              }),
+            ),
+        ]),
       ],
       if (_designPage == 1) ...[
         _sectionLabel('Fuente del título', theme),
-        Wrap(spacing: 8, runSpacing: 8, children: [
+        _designOptions([
           for (final font in BentoFontStyle.values)
-            ChoiceChip(
-              label: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text('Aa',
-                    style: RochyTypography.resolveCardTitle(
-                        font, theme.inkPrimary,
-                        fontSize: 24,
-                        fontWeight:
-                            _isTitleBold ? FontWeight.w700 : FontWeight.w400)),
-                Text(font.label),
-              ]),
+            _DesignOption(
+              theme: theme,
+              label: font.label,
+              sampleStyle: RochyTypography.resolveCardTitle(
+                  font, theme.inkPrimary,
+                  fontSize: 23,
+                  fontWeight: _isTitleBold ? FontWeight.w700 : FontWeight.w400),
               selected: _fontStyle == font,
-              onSelected: (_) => setState(() => _fontStyle = font),
+              onTap: () => setState(() => _fontStyle = font),
             ),
         ]),
         const SizedBox(height: 14),
@@ -4652,6 +4767,18 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             onChanged: (value) => setState(() => _isTitleBold = value)),
         _sectionLabel(
             'Tamaño del título ${(_titleScale * 100).round()} %', theme),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          for (final (label, scale) in const [
+            ('Pequeño', .85),
+            ('Normal', 1.0),
+            ('Grande', 1.25),
+          ])
+            ChoiceChip(
+              label: Text(label),
+              selected: (_titleScale - scale).abs() < .001,
+              onSelected: (_) => setState(() => _titleScale = scale),
+            ),
+        ]),
         Slider(
             value: _titleScale,
             min: .85,
@@ -4663,6 +4790,65 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             onChanged: (value) => setState(() => _titleScale = value)),
       ],
       if (_designPage == 2) ...[
+        _sectionLabel('Acabado de la tarjeta', theme),
+        _designOptions([
+          for (final (finish, icon) in const [
+            (BentoCardDesign.editorial, Icons.auto_stories_outlined),
+            (BentoCardDesign.outlined, Icons.crop_square_rounded),
+            (BentoCardDesign.softGlow, Icons.light_mode_outlined),
+            (BentoCardDesign.notebookRuled, Icons.notes_rounded),
+            (BentoCardDesign.glassTint, Icons.blur_on_rounded),
+            (BentoCardDesign.matte, Icons.square_rounded),
+            (BentoCardDesign.dottedPaper, Icons.grain_rounded),
+            (BentoCardDesign.doubleFrame, Icons.filter_frames_outlined),
+          ])
+            _DesignOption(
+              theme: theme,
+              label: finish.label,
+              icon: icon,
+              selected: _cardDesign == finish,
+              onTap: () => setState(() => _cardDesign = finish),
+            ),
+        ]),
+        _appearanceChoice(
+          'Borde',
+          theme,
+          _cardDetails.border,
+          const [
+            (BentoCardBorder.automatic, 'Según acabado'),
+            (BentoCardBorder.hidden, 'Sin borde'),
+            (BentoCardBorder.fine, 'Fino'),
+            (BentoCardBorder.strong, 'Marcado'),
+          ],
+          (value) => setState(
+              () => _cardDetails = _cardDetails.copyWith(border: value)),
+        ),
+        _appearanceChoice(
+          'Sombra',
+          theme,
+          _cardDetails.shadow,
+          const [
+            (BentoCardShadow.automatic, 'Según acabado'),
+            (BentoCardShadow.hidden, 'Sin sombra'),
+            (BentoCardShadow.soft, 'Suave'),
+            (BentoCardShadow.deep, 'Profunda'),
+          ],
+          (value) => setState(
+              () => _cardDetails = _cardDetails.copyWith(shadow: value)),
+        ),
+        _appearanceChoice(
+          'Grano del papel',
+          theme,
+          _cardDetails.paperGrain,
+          const [
+            (BentoPaperGrain.inherit, 'Según cuaderno'),
+            (BentoPaperGrain.smooth, 'Liso'),
+            (BentoPaperGrain.grain, 'Con grano'),
+          ],
+          (value) => setState(
+              () => _cardDetails = _cardDetails.copyWith(paperGrain: value)),
+        ),
+        const SizedBox(height: 16),
         _sectionLabel('Tamaño en el cuaderno', theme),
         BentoSizeControls(
           columns: _colSpan,
@@ -4718,14 +4904,6 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             onChangeStart: (_) => _beginDraftGesture(),
             onChangeEnd: (_) => _endDraftGesture(),
             onChanged: (value) => setState(() => _borderRadius = value)),
-        _sectionLabel('Acabado de la tarjeta', theme),
-        Wrap(spacing: 8, runSpacing: 4, children: [
-          for (final finish in BentoCardDesign.values)
-            ChoiceChip(
-                label: Text(finish.label),
-                selected: _cardDesign == finish,
-                onSelected: (_) => setState(() => _cardDesign = finish)),
-        ]),
       ],
       const SizedBox(height: 12),
       TextButton.icon(
@@ -5454,6 +5632,109 @@ class _StepTabPill extends StatelessWidget {
                 fontWeight: FontWeight.w700,
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DesignOption extends StatelessWidget {
+  const _DesignOption({
+    required this.theme,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+    this.swatch,
+    this.sampleStyle,
+    this.tab = false,
+  });
+
+  final RochyThemeData theme;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final IconData? icon;
+  final Color? swatch;
+  final TextStyle? sampleStyle;
+  final bool tab;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(
+        color: selected
+            ? theme.brandAccent.withValues(alpha: .66)
+            : tab
+                ? Colors.transparent
+                : theme.inkSecondary.withValues(alpha: .20),
+      ),
+    );
+    final text = Text(
+      label,
+      textAlign: tab ? TextAlign.center : TextAlign.start,
+      style: TextStyle(
+        color: theme.inkPrimary,
+        fontSize: tab ? 12 : 13,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+      ),
+    );
+    final mark = IconTheme(
+      data: IconThemeData(
+          size: 19, color: selected ? theme.brandAccent : theme.inkSecondary),
+      child: sampleStyle != null
+          ? SizedBox(
+              width: 37,
+              height: 34,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('Aa', style: sampleStyle),
+              ),
+            )
+          : swatch != null
+              ? Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: swatch,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                        color: theme.inkSecondary.withValues(alpha: .32)),
+                  ),
+                )
+              : Icon(icon),
+    );
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? theme.ivorySurface : Colors.transparent,
+        shape: shape,
+        child: InkWell(
+          customBorder: shape,
+          splashColor: theme.brandAccent.withValues(alpha: .12),
+          highlightColor: theme.brandAccent.withValues(alpha: .07),
+          onTap: onTap,
+          child: Container(
+            constraints: BoxConstraints(minHeight: tab ? 54 : 50),
+            padding: EdgeInsets.symmetric(horizontal: tab ? 4 : 9, vertical: 6),
+            child: tab
+                ? Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [mark, const SizedBox(height: 3), text],
+                  )
+                : Row(
+                    children: [
+                      mark,
+                      const SizedBox(width: 7),
+                      Expanded(child: text),
+                      if (selected)
+                        Icon(Icons.check_rounded,
+                            size: 15, color: theme.brandAccent),
+                    ],
+                  ),
           ),
         ),
       ),

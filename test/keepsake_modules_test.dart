@@ -548,48 +548,90 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Deshacer cambio'));
     await tester.pumpAndSettle();
-    final terracotta = find.widgetWithText(ChoiceChip, 'Terracota');
-    expect(tester.widget<ChoiceChip>(terracotta).selected, isFalse);
+    final terracotta = find.ancestor(
+      of: find.text('Terracota'),
+      matching: find.byWidgetPredicate((widget) =>
+          widget is Semantics && widget.properties.selected != null),
+    );
+    expect(tester.widget<Semantics>(terracotta).properties.selected, isFalse);
     await tester.tap(find.byTooltip('Rehacer cambio'));
     await tester.pumpAndSettle();
-    expect(tester.widget<ChoiceChip>(terracotta).selected, isTrue);
-    await Scrollable.ensureVisible(tester.element(find.text('Elegir color')),
-        alignment: .5);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Elegir color'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Aplicar'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Tipografía'));
-    await tester.pumpAndSettle();
-    for (final label in ['Manuscrita', 'Derecha']) {
-      final chip = find.ancestor(
-          of: find.text(label), matching: find.byType(ChoiceChip));
-      await Scrollable.ensureVisible(tester.element(chip), alignment: .5);
+    expect(tester.widget<Semantics>(terracotta).properties.selected, isTrue);
+    Future<void> selectDesignOption(String label) async {
+      final option = find.text(label);
+      await Scrollable.ensureVisible(tester.element(option), alignment: .5);
       await tester.pumpAndSettle();
-      await tester.tap(chip.hitTestable());
+      await tester.tap(option);
       await tester.pumpAndSettle();
     }
-    await Scrollable.ensureVisible(
-        tester.element(find.text('Título en negrita')),
-        alignment: .5);
+
+    await selectDesignOption('Elegir color personalizado');
+    await tester.tap(find.text('Aplicar'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Título en negrita'));
+    await selectDesignOption('Horizontal');
+    await tester.tap(find.text('Tipografía'));
     await tester.pumpAndSettle();
+    for (final label in [
+      'Fraunces',
+      'Derecha',
+      'Título en negrita',
+      'Grande'
+    ]) {
+      await selectDesignOption(label);
+    }
     Text styledTitle() =>
         tester.widget<Text>(find.text(sample.displayTitle).last);
-    expect(styledTitle().style!.fontFamily, 'RochyCaveat');
+    expect(styledTitle().style!.fontFamily, 'RochyFraunces');
     expect(styledTitle().style!.fontWeight, FontWeight.w500);
     expect(styledTitle().textAlign, TextAlign.right);
+    await tester.tap(find.text('Acabado'));
+    await tester.pumpAndSettle();
+    await selectDesignOption('Marco doble');
+    await selectDesignOption('Marcado');
+    await selectDesignOption('Profunda');
+    await selectDesignOption('Liso');
+    await tester.tap(find.byTooltip('Deshacer cambio'));
+    await tester.pumpAndSettle();
+    final smooth = find.widgetWithText(ChoiceChip, 'Liso');
+    expect(tester.widget<ChoiceChip>(smooth).selected, isFalse);
+    await tester.tap(find.byTooltip('Rehacer cambio'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(smooth).selected, isTrue);
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
     final saved = container.read(bentoCanvasProvider).nodes.single;
     expect(saved.colorTheme, BentoColorTheme.terracotta);
     expect(saved.customBgColorHex, isNull);
     expect(saved.customTextColorHex, isNotNull);
+    final restored = BentoNode.fromJson(saved.toJson());
+    expect(restored.cardDesign, BentoCardDesign.doubleFrame);
+    expect(restored.cardDetails.border, BentoCardBorder.strong);
+    expect(restored.cardDetails.shadow, BentoCardShadow.deep);
+    expect(restored.cardDetails.paperGrain, BentoPaperGrain.smooth);
+    final previousData =
+        BentoNode.fromJson(saved.toJson()..remove('cardDetails'));
+    expect(previousData.cardDetails.toJson(), isEmpty);
+    expect(restored.gradientDirection, BentoGradientDirection.horizontal);
+    expect(restored.useGradient, isTrue);
+    expect(restored.titleScale, 1.25);
+    expect(styledTitle().style!.fontFamily, 'RochyFraunces');
     expect(styledTitle().style!.color, Color(saved.customTextColorHex!));
-    expect(styledTitle().style!.fontFamily, 'RochyCaveat');
     expect(styledTitle().textAlign, TextAlign.right);
+    final backgrounds =
+        tester.widgetList<DecoratedBox>(find.byType(DecoratedBox));
+    expect(
+      backgrounds.any((widget) {
+        final decoration = widget.decoration;
+        if (decoration is! BoxDecoration) return false;
+        final gradient = decoration.gradient;
+        return gradient is LinearGradient &&
+            gradient.begin == Alignment.centerLeft &&
+            gradient.end == Alignment.centerRight &&
+            (decoration.border as Border?)?.top.width == 2.5 &&
+            decoration.boxShadow?.single.blurRadius == 18;
+      }),
+      isTrue,
+    );
   });
 
   test('disk persistence retains old cards alongside all three new modules',

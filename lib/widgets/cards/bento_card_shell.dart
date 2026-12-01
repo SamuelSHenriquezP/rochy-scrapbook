@@ -95,12 +95,22 @@ class _BentoCardShellState extends State<BentoCardShell> {
     final node = widget.node;
     final effectiveRadius = widget.borderRadius ?? node?.borderRadius ?? 24.0;
     final design = node?.cardDesign ?? BentoCardDesign.editorial;
+    final details = node?.cardDetails ?? const BentoCardDetails();
     final useGradient = node?.useGradient ?? false;
     final showFrame = widget.mediaFrame &&
         (node?.customBgColorHex != null ||
             node?.colorTheme != BentoColorTheme.ivory ||
             design != BentoCardDesign.editorial ||
+            details.border == BentoCardBorder.fine ||
+            details.border == BentoCardBorder.strong ||
             useGradient);
+    final showGrain = switch (details.paperGrain) {
+      BentoPaperGrain.smooth => false,
+      BentoPaperGrain.grain => true,
+      BentoPaperGrain.inherit => widget.showPaperGrain &&
+          design != BentoCardDesign.glassTint &&
+          design != BentoCardDesign.matte,
+    };
 
     final targetOpacity = switch (widget.relationHighlight) {
       BentoRelationHighlight.dimmed => 0.35,
@@ -120,11 +130,27 @@ class _BentoCardShellState extends State<BentoCardShell> {
     final baseBg = design == BentoCardDesign.glassTint
         ? widget.backgroundColor.withValues(alpha: 0.72)
         : widget.backgroundColor;
+    final (gradientStart, gradientEnd) = switch (node?.gradientDirection) {
+      BentoGradientDirection.vertical => (
+          Alignment.topCenter,
+          Alignment.bottomCenter
+        ),
+      BentoGradientDirection.horizontal => (
+          Alignment.centerLeft,
+          Alignment.centerRight
+        ),
+      _ => (Alignment.topLeft, Alignment.bottomRight),
+    };
+    final detailInk = node == null
+        ? widget.theme.inkPrimary
+        : widget.theme.nodeUsesLightInk(node)
+            ? const Color(0xFFFAF7F2)
+            : const Color(0xFF211713);
 
     final Gradient? bgGradient = useGradient
         ? LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+            begin: gradientStart,
+            end: gradientEnd,
             colors: <Color>[
               Color.lerp(baseBg, Colors.white, 0.14)!,
               baseBg,
@@ -133,21 +159,44 @@ class _BentoCardShellState extends State<BentoCardShell> {
           )
         : null;
 
+    final styleShadows = switch (details.shadow) {
+      BentoCardShadow.hidden => const <BoxShadow>[],
+      BentoCardShadow.soft => const [
+          BoxShadow(
+            color: Color(0x1C2D1E16),
+            blurRadius: 10,
+            spreadRadius: -2,
+            offset: Offset(0, 4),
+          ),
+        ],
+      BentoCardShadow.deep => const [
+          BoxShadow(
+            color: Color(0x442D1E16),
+            blurRadius: 18,
+            spreadRadius: -2,
+            offset: Offset(0, 9),
+          ),
+        ],
+      BentoCardShadow.automatic => <BoxShadow>[
+          if (design != BentoCardDesign.outlined &&
+              design != BentoCardDesign.matte)
+            const BoxShadow(
+              color: Color(0x142D1E16),
+              blurRadius: 16,
+              spreadRadius: -3,
+              offset: Offset(0, 8),
+            ),
+          if (design == BentoCardDesign.softGlow)
+            BoxShadow(
+              color: widget.backgroundColor.withValues(alpha: 0.34),
+              blurRadius: 22,
+              spreadRadius: 1,
+              offset: const Offset(0, 6),
+            ),
+        ],
+    };
     final shadows = <BoxShadow>[
-      if (design != BentoCardDesign.outlined)
-        BoxShadow(
-          color: const Color(0xFF2D1E16).withValues(alpha: 0.08),
-          blurRadius: 16,
-          spreadRadius: -3,
-          offset: const Offset(0, 8),
-        ),
-      if (design == BentoCardDesign.softGlow)
-        BoxShadow(
-          color: widget.backgroundColor.withValues(alpha: 0.34),
-          blurRadius: 22,
-          spreadRadius: 1,
-          offset: const Offset(0, 6),
-        ),
+      ...styleShadows,
       if (widget.relationHighlight == BentoRelationHighlight.selected ||
           widget.relationHighlight == BentoRelationHighlight.linked)
         BoxShadow(
@@ -167,17 +216,29 @@ class _BentoCardShellState extends State<BentoCardShell> {
         widget.theme.haloColor.withValues(alpha: 0.85),
       BentoRelationHighlight.linked =>
         widget.theme.haloColor.withValues(alpha: 0.55),
-      _ => design == BentoCardDesign.outlined
-          ? widget.theme.inkSecondary.withValues(alpha: 0.32)
-          : design == BentoCardDesign.glassTint
-              ? Colors.white.withValues(alpha: 0.55)
-              : widget.theme.borderTint,
+      _ => switch (details.border) {
+          BentoCardBorder.hidden => null,
+          BentoCardBorder.fine => detailInk.withValues(alpha: .32),
+          BentoCardBorder.strong => detailInk.withValues(alpha: .64),
+          BentoCardBorder.automatic => switch (design) {
+              BentoCardDesign.outlined => detailInk.withValues(alpha: .28),
+              BentoCardDesign.doubleFrame => detailInk.withValues(alpha: .40),
+              BentoCardDesign.glassTint => Colors.white.withValues(alpha: .55),
+              BentoCardDesign.matte => detailInk.withValues(alpha: .09),
+              _ => widget.theme.borderTint,
+            },
+        },
     };
 
     final borderWidth = switch (widget.relationHighlight) {
       BentoRelationHighlight.selected => 1.8,
       BentoRelationHighlight.linked => 1.3,
-      _ => design == BentoCardDesign.outlined ? 1.5 : 1.0,
+      _ => switch (details.border) {
+          BentoCardBorder.strong => 2.5,
+          BentoCardBorder.automatic when design == BentoCardDesign.outlined =>
+            1.5,
+          _ => 1.0,
+        },
     };
 
     return RepaintBoundary(
@@ -206,10 +267,9 @@ class _BentoCardShellState extends State<BentoCardShell> {
                 color: bgGradient == null ? baseBg : null,
                 gradient: bgGradient,
                 borderRadius: radius,
-                border: Border.all(
-                  color: borderColor,
-                  width: borderWidth,
-                ),
+                border: borderColor == null
+                    ? null
+                    : Border.all(color: borderColor, width: borderWidth),
                 boxShadow: shadows,
               ),
               child: ClipRRect(
@@ -223,9 +283,17 @@ class _BentoCardShellState extends State<BentoCardShell> {
                         child: IgnorePointer(
                           child: CustomPaint(
                             painter: _NotebookRuledPainter(
-                              lineColor: widget.theme.inkSecondary
-                                  .withValues(alpha: 0.12),
+                              lineColor: detailInk.withValues(alpha: .12),
                             ),
+                          ),
+                        ),
+                      ),
+                    if (design == BentoCardDesign.dottedPaper)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            painter: _DottedPaperPainter(
+                                detailInk.withValues(alpha: .15)),
                           ),
                         ),
                       ),
@@ -241,12 +309,29 @@ class _BentoCardShellState extends State<BentoCardShell> {
                             )
                           : widget.child,
                     ),
-                    if (widget.showPaperGrain &&
-                        design != BentoCardDesign.glassTint)
+                    if (showGrain)
                       const Positioned.fill(
                         child: IgnorePointer(
                           child: CustomPaint(
                             painter: _PaperGrainPainter(),
+                          ),
+                        ),
+                      ),
+                    if (design == BentoCardDesign.doubleFrame &&
+                        details.border != BentoCardBorder.hidden)
+                      Positioned.fill(
+                        left: 3,
+                        top: 3,
+                        right: 3,
+                        bottom: 3,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                  color: detailInk.withValues(alpha: .32)),
+                              borderRadius: BorderRadius.circular(
+                                  math.max(0, effectiveRadius - 3)),
+                            ),
                           ),
                         ),
                       ),
@@ -309,6 +394,26 @@ class _NotebookRuledPainter extends CustomPainter {
   bool shouldRepaint(covariant _NotebookRuledPainter oldDelegate) {
     return oldDelegate.lineColor != lineColor;
   }
+}
+
+class _DottedPaperPainter extends CustomPainter {
+  const _DottedPaperPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    for (var y = 12.0; y <= size.height - 8; y += 13) {
+      for (var x = 12.0; x <= size.width - 8; x += 13) {
+        canvas.drawCircle(Offset(x, y), .75, paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DottedPaperPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 class _PaperGrainPainter extends CustomPainter {

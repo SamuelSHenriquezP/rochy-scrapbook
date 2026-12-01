@@ -137,7 +137,11 @@ enum BentoColorTheme {
   espresso,
   terracotta,
   sage,
-  charcoal;
+  charcoal,
+  honey,
+  clayRose,
+  eucalyptus,
+  ocean;
 
   static BentoColorTheme fromWire(String raw) {
     return BentoColorTheme.values.firstWhere(
@@ -153,6 +157,10 @@ enum BentoColorTheme {
         BentoColorTheme.terracotta => 'Terracota',
         BentoColorTheme.sage => 'Salvia',
         BentoColorTheme.charcoal => 'Tostado',
+        BentoColorTheme.honey => 'Miel',
+        BentoColorTheme.clayRose => 'Rosa arcilla',
+        BentoColorTheme.eucalyptus => 'Eucalipto',
+        BentoColorTheme.ocean => 'Océano',
       };
 }
 
@@ -161,7 +169,11 @@ enum BentoFontStyle {
   editorialSerif,
   handwritten,
   cleanSans,
-  monoTypewriter;
+  monoTypewriter,
+  softSerif,
+  condensed,
+  brushScript,
+  expressiveSans;
 
   static BentoFontStyle fromWire(String raw) {
     return BentoFontStyle.values.firstWhere(
@@ -175,6 +187,10 @@ enum BentoFontStyle {
         BentoFontStyle.handwritten => 'Manuscrita',
         BentoFontStyle.cleanSans => 'Moderna',
         BentoFontStyle.monoTypewriter => 'Máquina',
+        BentoFontStyle.softSerif => 'Fraunces',
+        BentoFontStyle.condensed => 'Oswald',
+        BentoFontStyle.brushScript => 'Pacifico',
+        BentoFontStyle.expressiveSans => 'Bricolage',
       };
 }
 
@@ -184,7 +200,10 @@ enum BentoCardDesign {
   outlined,
   softGlow,
   notebookRuled,
-  glassTint;
+  glassTint,
+  matte,
+  dottedPaper,
+  doubleFrame;
 
   static BentoCardDesign fromWire(String raw) {
     return BentoCardDesign.values.firstWhere(
@@ -199,7 +218,66 @@ enum BentoCardDesign {
         BentoCardDesign.softGlow => 'Halo cálido',
         BentoCardDesign.notebookRuled => 'Libreta',
         BentoCardDesign.glassTint => 'Cristal',
+        BentoCardDesign.matte => 'Mate',
+        BentoCardDesign.dottedPaper => 'Papel punteado',
+        BentoCardDesign.doubleFrame => 'Marco doble',
       };
+}
+
+enum BentoGradientDirection {
+  diagonal,
+  vertical,
+  horizontal;
+
+  static BentoGradientDirection fromWire(String? raw) => values
+      .firstWhere((direction) => direction.name == raw, orElse: () => diagonal);
+}
+
+enum BentoCardBorder { automatic, hidden, fine, strong }
+
+enum BentoCardShadow { automatic, hidden, soft, deep }
+
+enum BentoPaperGrain { inherit, smooth, grain }
+
+@immutable
+class BentoCardDetails {
+  const BentoCardDetails({
+    this.border = BentoCardBorder.automatic,
+    this.shadow = BentoCardShadow.automatic,
+    this.paperGrain = BentoPaperGrain.inherit,
+  });
+
+  final BentoCardBorder border;
+  final BentoCardShadow shadow;
+  final BentoPaperGrain paperGrain;
+
+  BentoCardDetails copyWith({
+    BentoCardBorder? border,
+    BentoCardShadow? shadow,
+    BentoPaperGrain? paperGrain,
+  }) =>
+      BentoCardDetails(
+        border: border ?? this.border,
+        shadow: shadow ?? this.shadow,
+        paperGrain: paperGrain ?? this.paperGrain,
+      );
+
+  Map<String, dynamic> toJson() => {
+        if (border != BentoCardBorder.automatic) 'border': border.name,
+        if (shadow != BentoCardShadow.automatic) 'shadow': shadow.name,
+        if (paperGrain != BentoPaperGrain.inherit)
+          'paperGrain': paperGrain.name,
+      };
+
+  factory BentoCardDetails.fromJson(Map<Object?, Object?> json) =>
+      BentoCardDetails(
+        border: BentoCardBorder.values.asNameMap()[json['border']] ??
+            BentoCardBorder.automatic,
+        shadow: BentoCardShadow.values.asNameMap()[json['shadow']] ??
+            BentoCardShadow.automatic,
+        paperGrain: BentoPaperGrain.values.asNameMap()[json['paperGrain']] ??
+            BentoPaperGrain.inherit,
+      );
 }
 
 /// Alineación tipográfica del contenido de la tarjeta.
@@ -435,10 +513,12 @@ class BentoNode {
     required this.createdAt,
     this.fontStyle = BentoFontStyle.editorialSerif,
     this.cardDesign = BentoCardDesign.editorial,
+    this.cardDetails = const BentoCardDetails(),
     this.textAlign = BentoTextAlign.left,
     this.customBgColorHex,
     this.customTextColorHex,
     this.useGradient = false,
+    this.gradientDirection = BentoGradientDirection.diagonal,
     this.borderRadius = 24.0,
     this.titleScale = 1.0,
     this.isTitleBold = true,
@@ -462,12 +542,14 @@ class BentoNode {
   final BentoColorTheme colorTheme;
   final BentoFontStyle fontStyle;
   final BentoCardDesign cardDesign;
+  final BentoCardDetails cardDetails;
   final BentoTextAlign textAlign;
 
   /// Color personalizado opcional (ARGB int) que anula el tema predefinido.
   final int? customBgColorHex;
   final int? customTextColorHex;
   final bool useGradient;
+  final BentoGradientDirection gradientDirection;
   final double borderRadius;
   final double titleScale;
   final bool isTitleBold;
@@ -617,12 +699,14 @@ class BentoNode {
     BentoColorTheme? colorTheme,
     BentoFontStyle? fontStyle,
     BentoCardDesign? cardDesign,
+    BentoCardDetails? cardDetails,
     BentoTextAlign? textAlign,
     int? customBgColorHex,
     bool clearCustomBgColor = false,
     int? customTextColorHex,
     bool clearCustomTextColor = false,
     bool? useGradient,
+    BentoGradientDirection? gradientDirection,
     double? borderRadius,
     double? titleScale,
     bool? isTitleBold,
@@ -649,6 +733,7 @@ class BentoNode {
       colorTheme: colorTheme ?? this.colorTheme,
       fontStyle: fontStyle ?? this.fontStyle,
       cardDesign: cardDesign ?? this.cardDesign,
+      cardDetails: cardDetails ?? this.cardDetails,
       textAlign: textAlign ?? this.textAlign,
       customBgColorHex: clearCustomBgColor
           ? null
@@ -657,6 +742,7 @@ class BentoNode {
           ? null
           : (customTextColorHex ?? this.customTextColorHex),
       useGradient: useGradient ?? this.useGradient,
+      gradientDirection: gradientDirection ?? this.gradientDirection,
       borderRadius: borderRadius ?? this.borderRadius,
       titleScale: titleScale ?? this.titleScale,
       isTitleBold: isTitleBold ?? this.isTitleBold,
@@ -679,6 +765,7 @@ class BentoNode {
   }
 
   Map<String, dynamic> toJson() {
+    final details = cardDetails.toJson();
     return <String, dynamic>{
       'id': id,
       'type': type.name,
@@ -687,10 +774,13 @@ class BentoNode {
       'colorTheme': colorTheme.name,
       'fontStyle': fontStyle.name,
       'cardDesign': cardDesign.name,
+      if (details.isNotEmpty) 'cardDetails': details,
       'textAlign': textAlign.name,
       'customBgColorHex': customBgColorHex,
       'customTextColorHex': customTextColorHex,
       'useGradient': useGradient,
+      if (gradientDirection != BentoGradientDirection.diagonal)
+        'gradientDirection': gradientDirection.name,
       'borderRadius': borderRadius,
       'titleScale': titleScale,
       'isTitleBold': isTitleBold,
@@ -727,12 +817,19 @@ class BentoNode {
       cardDesign: BentoCardDesign.fromWire(
         json['cardDesign'] as String? ?? 'editorial',
       ),
+      cardDetails: switch (json['cardDetails']) {
+        final Map<Object?, Object?> details =>
+          BentoCardDetails.fromJson(details),
+        _ => const BentoCardDetails(),
+      },
       textAlign: BentoTextAlign.fromWire(
         json['textAlign'] as String? ?? 'left',
       ),
       customBgColorHex: (json['customBgColorHex'] as num?)?.toInt(),
       customTextColorHex: (json['customTextColorHex'] as num?)?.toInt(),
       useGradient: json['useGradient'] as bool? ?? false,
+      gradientDirection:
+          BentoGradientDirection.fromWire(json['gradientDirection'] as String?),
       borderRadius: (json['borderRadius'] as num?)?.toDouble() ?? 24.0,
       titleScale: (json['titleScale'] as num?)?.toDouble() ?? 1.0,
       isTitleBold: json['isTitleBold'] as bool? ?? true,

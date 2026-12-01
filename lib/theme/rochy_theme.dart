@@ -54,6 +54,10 @@ class RochyThemeData {
       BentoColorTheme.terracotta => terracotta,
       BentoColorTheme.sage => sage,
       BentoColorTheme.charcoal => charcoal,
+      BentoColorTheme.honey => const Color(0xFFF1D6A3),
+      BentoColorTheme.clayRose => const Color(0xFFE9C2B5),
+      BentoColorTheme.eucalyptus => const Color(0xFFC9DAC8),
+      BentoColorTheme.ocean => const Color(0xFF355B66),
     };
   }
 
@@ -63,8 +67,13 @@ class RochyThemeData {
       BentoColorTheme.espresso ||
       BentoColorTheme.terracotta ||
       BentoColorTheme.sage ||
+      BentoColorTheme.ocean ||
       BentoColorTheme.charcoal =>
         true,
+      BentoColorTheme.honey ||
+      BentoColorTheme.clayRose ||
+      BentoColorTheme.eucalyptus =>
+        false,
       BentoColorTheme.ivory ||
       BentoColorTheme.sand =>
         brightness == Brightness.dark,
@@ -72,13 +81,16 @@ class RochyThemeData {
   }
 
   Color cardPrimaryText(BentoColorTheme theme) {
-    return usesLightInk(theme) ? const Color(0xFFFAF7F2) : inkPrimary;
+    if (usesLightInk(theme)) return const Color(0xFFFAF7F2);
+    return brightness == Brightness.dark ? const Color(0xFF211713) : inkPrimary;
   }
 
   Color cardSecondaryText(BentoColorTheme theme) {
     return usesLightInk(theme)
         ? const Color(0xFFFAF7F2).withValues(alpha: 0.80)
-        : inkSecondary;
+        : brightness == Brightness.dark
+            ? cardPrimaryText(theme).withValues(alpha: .82)
+            : inkSecondary;
   }
 
   /// Resuelve el color de fondo real de un nodo (personalizado o por tema).
@@ -124,9 +136,31 @@ class RochyThemeData {
       scaffoldBackgroundColor: canvasBackground,
       colorScheme: base.colorScheme.copyWith(
         primary: brandAccent,
+        onPrimary: brightness == Brightness.dark
+            ? const Color(0xFF211713)
+            : Colors.white,
+        primaryContainer: sandSurface,
+        onPrimaryContainer: inkPrimary,
         secondary: sage,
+        secondaryContainer:
+            Color.alphaBlend(brandAccent.withValues(alpha: .16), ivorySurface),
+        onSecondaryContainer: inkPrimary,
+        tertiary: espresso,
+        onTertiary: const Color(0xFFFAF7F2),
+        tertiaryContainer: sandSurface,
+        onTertiaryContainer: inkPrimary,
         surface: ivorySurface,
         onSurface: inkPrimary,
+        onSurfaceVariant: inkSecondary,
+        surfaceContainerLowest: canvasBackground,
+        surfaceContainerLow: canvasSecondary,
+        surfaceContainer: ivorySurface,
+        surfaceContainerHigh: sandSurface,
+        surfaceContainerHighest: sandSurface,
+        outline: inkSecondary,
+        outlineVariant: inkSecondary.withValues(alpha: .35),
+        surfaceTint: brandAccent,
+        inversePrimary: haloColor,
       ),
       textTheme: GoogleFonts.plusJakartaSansTextTheme(base.textTheme).apply(
         bodyColor: inkPrimary,
@@ -338,6 +372,10 @@ abstract final class RochyTypography {
       BentoFontStyle.handwritten => ('RochyCaveat', 4.0, 1.10),
       BentoFontStyle.cleanSans => ('RochyJakarta', -1.0, 1.22),
       BentoFontStyle.monoTypewriter => ('RochySpaceMono', -1.8, 1.24),
+      BentoFontStyle.softSerif => ('RochyFraunces', 0.0, 1.18),
+      BentoFontStyle.condensed => ('RochyOswald', 0.0, 1.24),
+      BentoFontStyle.brushScript => ('RochyPacifico', 0.0, 1.32),
+      BentoFontStyle.expressiveSans => ('RochyBricolage', -0.5, 1.18),
     };
     final weight = fontWeight.value >= FontWeight.w600.value &&
             style == BentoFontStyle.monoTypewriter
@@ -350,7 +388,8 @@ abstract final class RochyTypography {
       fontStyle: fontStyle,
       color: color,
       height: height,
-      fontVariations: style == BentoFontStyle.monoTypewriter
+      fontVariations: style == BentoFontStyle.monoTypewriter ||
+              style == BentoFontStyle.brushScript
           ? null
           : [FontVariation('wght', weight.value.toDouble())],
     );
