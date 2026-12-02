@@ -218,7 +218,6 @@ Widget buildPolymorphicBentoCard({
   };
   return LayoutBuilder(builder: (context, constraints) {
     const compactTypes = {
-      BentoNodeType.flipDetail,
       BentoNodeType.coupleQuestion,
       BentoNodeType.moodPulse,
       BentoNodeType.photoStrip,

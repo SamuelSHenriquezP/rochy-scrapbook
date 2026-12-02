@@ -197,14 +197,16 @@ class _FrontDetailFace extends StatelessWidget {
         final isTallVertical = constraints.maxHeight > 205;
 
         if (isStrip) {
+          final isTiny = constraints.maxHeight < 112;
           return Row(
             children: <Widget>[
               _LatteArtBadge(
                 inkColor: primaryInk,
                 iconKey: payload.iconKey,
                 imageUrl: payload.imageUrl,
+                size: isTiny ? 32 : 44,
               ),
-              const SizedBox(width: 10),
+              SizedBox(width: isTiny ? 7 : 10),
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -212,36 +214,47 @@ class _FrontDetailFace extends StatelessWidget {
                   children: <Widget>[
                     BentoAlignedText(
                       payload.title,
-                      maxLines: 2,
+                      maxLines: isTiny ? 1 : 2,
                       softWrap: true,
                       overflow: TextOverflow.ellipsis,
                       node: node,
                       style: RochyTypography.resolveCardTitle(
                         node.fontStyle,
                         primaryInk,
-                        fontSize: 15 * node.titleScale,
+                        fontSize:
+                            (15 * node.titleScale).clamp(13.0, 17.0).toDouble(),
                         fontWeight: node.isTitleBold
                             ? FontWeight.w600
                             : FontWeight.w400,
                       ),
                     ),
-                    Text(
-                      payload.microText,
-                      maxLines: 2,
-                      softWrap: true,
-                      overflow: TextOverflow.ellipsis,
-                      style: RochyTypography.sansBody(
-                        secondaryInk,
-                        fontSize: 11,
+                    if (!isTiny)
+                      Text(
+                        payload.microText,
+                        maxLines: 2,
+                        softWrap: true,
+                        overflow: TextOverflow.ellipsis,
+                        style: RochyTypography.sansBody(
+                          secondaryInk,
+                          fontSize: 11,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
-              Icon(
-                Icons.flip_rounded,
-                size: 14,
-                color: primaryInk.withValues(alpha: 0.55),
+              Container(
+                width: 24,
+                height: 24,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: primaryInk.withValues(alpha: 0.10),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.flip_rounded,
+                  size: 14,
+                  color: primaryInk.withValues(alpha: 0.70),
+                ),
               ),
             ],
           );
@@ -332,11 +345,13 @@ class _LatteArtBadge extends StatelessWidget {
     required this.inkColor,
     required this.iconKey,
     this.imageUrl = '',
+    this.size = 44,
   });
 
   final Color inkColor;
   final String iconKey;
   final String imageUrl;
+  final double size;
 
   IconData _resolveIcon() => switch (iconKey) {
         'flower' => Icons.local_florist_rounded,
@@ -352,8 +367,8 @@ class _LatteArtBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 44,
-      height: 44,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: inkColor.withValues(alpha: 0.12),
@@ -376,14 +391,14 @@ class _LatteArtBadge extends StatelessWidget {
                 Icon(
                   _resolveIcon(),
                   color: inkColor.withValues(alpha: 0.92),
-                  size: 22,
+                  size: size * 0.5,
                 ),
                 if (iconKey == 'coffee')
                   Positioned(
                     top: 9,
                     child: Icon(
                       Icons.favorite_rounded,
-                      size: 7.5,
+                      size: size * 0.17,
                       color: const Color(0xFFD98B66).withValues(alpha: 0.95),
                     ),
                   ),
