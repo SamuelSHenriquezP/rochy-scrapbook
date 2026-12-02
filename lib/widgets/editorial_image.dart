@@ -37,10 +37,15 @@ class EditorialImage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final currentFrame = frame;
-    if (currentFrame == null || currentFrame.isDefault) {
+    if (currentFrame == null) {
       return _buildImage(fit, alignment);
     }
-    return MediaFrameViewport(frame: currentFrame, builder: _buildImage);
+    return MediaFrameViewport(
+      frame: currentFrame,
+      builder: (frameFit, frameAlignment) => currentFrame.isDefault
+          ? _buildImage(fit, alignment)
+          : _buildImage(frameFit, frameAlignment),
+    );
   }
 
   Widget _buildImage(BoxFit fit, Alignment alignment) {
@@ -63,15 +68,8 @@ class EditorialImage extends ConsumerWidget {
     }
 
     if (imageUrl.startsWith('data:')) {
-      try {
-        return Image.memory(
-            Uint8List.fromList(Uri.parse(imageUrl).data!.contentAsBytes()),
-            fit: fit,
-            alignment: alignment,
-            errorBuilder: (_, __, ___) => const _UnavailableImage());
-      } catch (_) {
-        return const _UnavailableImage();
-      }
+      return _InlineEditorialImage(
+          source: imageUrl, fit: fit, alignment: alignment);
     }
     final isRemote =
         imageUrl.startsWith('http://') || imageUrl.startsWith('https://');
@@ -111,6 +109,55 @@ class EditorialImage extends ConsumerWidget {
   }
 }
 
+class _InlineEditorialImage extends StatefulWidget {
+  const _InlineEditorialImage({
+    required this.source,
+    required this.fit,
+    required this.alignment,
+  });
+
+  final String source;
+  final BoxFit fit;
+  final Alignment alignment;
+
+  @override
+  State<_InlineEditorialImage> createState() => _InlineEditorialImageState();
+}
+
+class _InlineEditorialImageState extends State<_InlineEditorialImage> {
+  Uint8List? _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _readSource();
+  }
+
+  @override
+  void didUpdateWidget(covariant _InlineEditorialImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source != widget.source) _readSource();
+  }
+
+  void _readSource() {
+    try {
+      _bytes = Uri.parse(widget.source).data?.contentAsBytes();
+    } on FormatException {
+      _bytes = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = _bytes;
+    if (bytes == null || bytes.isEmpty) return const _UnavailableImage();
+    return Image.memory(bytes,
+        fit: widget.fit,
+        alignment: widget.alignment,
+        errorBuilder: (_, __, ___) => const _UnavailableImage());
+  }
+}
+
 /// The image and the video use the same fit, zoom and position as the editor.
 class MediaFrameViewport extends StatelessWidget {
   const MediaFrameViewport(
@@ -123,13 +170,14 @@ class MediaFrameViewport extends StatelessWidget {
   Widget build(BuildContext context) {
     final child = builder(frame.contain ? BoxFit.contain : BoxFit.cover,
         Alignment(-frame.x, -frame.y));
-    if (frame.zoom == 1) return child;
     return LayoutBuilder(builder: (context, bounds) {
       final margin = (frame.zoom - 1).abs() / 2;
       return ClipRect(
         child: Transform.translate(
-          offset: Offset(frame.x * margin * bounds.maxWidth,
-              frame.y * margin * bounds.maxHeight),
+          offset: Offset(
+            bounds.hasBoundedWidth ? frame.x * margin * bounds.maxWidth : 0,
+            bounds.hasBoundedHeight ? frame.y * margin * bounds.maxHeight : 0,
+          ),
           child: Transform.scale(scale: frame.zoom, child: child),
         ),
       );

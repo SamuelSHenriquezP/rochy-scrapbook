@@ -7,12 +7,27 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:image/image.dart' as pixels;
 import 'package:image_picker/image_picker.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:video_player/video_player.dart';
 import 'media_object_url.dart';
+
+Uint8List? _encodeOpaquePhoto(({Uint8List rgba, int width, int height}) photo) {
+  for (var offset = 3; offset < photo.rgba.length; offset += 4) {
+    if (photo.rgba[offset] != 255) return null;
+  }
+  final image = pixels.Image.fromBytes(
+      width: photo.width,
+      height: photo.height,
+      bytes: photo.rgba.buffer,
+      bytesOffset: photo.rgba.offsetInBytes,
+      numChannels: 4,
+      order: pixels.ChannelOrder.rgba);
+  return pixels.encodeJpg(image, quality: 83);
+}
 
 /// Servicio desacoplado para selección de fotos/videos de galería, grabación
 /// de notas de voz y autenticación biométrica offline-first.
@@ -374,6 +389,7 @@ class MediaAndAuthService {
           cropTop: cropTop,
           cropWidth: cropWidth,
           cropHeight: cropHeight,
+          rotationDegrees: rotationDegrees,
           maxDimension: maxDimension);
     }
     try {
@@ -412,6 +428,7 @@ class MediaAndAuthService {
         cropTop: cropTop,
         cropWidth: cropWidth,
         cropHeight: cropHeight,
+        rotationDegrees: rotationDegrees,
         maxDimension: maxDimension,
       );
     } catch (_) {
@@ -421,6 +438,7 @@ class MediaAndAuthService {
         cropTop: cropTop,
         cropWidth: cropWidth,
         cropHeight: cropHeight,
+        rotationDegrees: rotationDegrees,
         maxDimension: maxDimension,
       );
     }
@@ -435,65 +453,147 @@ class MediaAndAuthService {
     required double cropWidth,
     required double cropHeight,
     required int maxDimension,
+    int rotationDegrees = 0,
   }) async {
+    ui.Image? image;
     try {
-      final bytes = sourcePath.startsWith('data:')
-          ? Uint8List.fromList(Uri.parse(sourcePath).data!.contentAsBytes())
-          : await File(sourcePath).readAsBytes();
-      final img = await decodeImageFromList(bytes);
-      final srcW = img.width.toDouble();
-      final srcH = img.height.toDouble();
-      final sx =
-          (cropLeft * srcW).clamp(0.0, math.max(0.0, srcW - 2)).toDouble();
-      final sy =
-          (cropTop * srcH).clamp(0.0, math.max(0.0, srcH - 2)).toDouble();
-      final sw =
-          (cropWidth * srcW).clamp(2.0, math.max(2.0, srcW - sx)).toDouble();
-      final sh =
-          (cropHeight * srcH).clamp(2.0, math.max(2.0, srcH - sy)).toDouble();
-
-      final maxSide = math.max(sw, sh);
-      final scale = maxSide > maxDimension ? maxDimension / maxSide : 1.0;
-      final outW = math.max(1, (sw * scale).round());
-      final outH = math.max(1, (sh * scale).round());
-
-      final recorder = ui.PictureRecorder();
-      final canvas = ui.Canvas(recorder);
-      canvas.drawImageRect(
-        img,
-        ui.Rect.fromLTWH(sx, sy, sw, sh),
-        ui.Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
-        ui.Paint()..filterQuality = ui.FilterQuality.high,
-      );
-      final picture = recorder.endRecording();
-      final outImage = await picture.toImage(outW, outH);
-      final byteData =
-          await outImage.toByteData(format: ui.ImageByteFormat.png);
-      img.dispose();
-      outImage.dispose();
-      if (byteData == null) return null;
-
-      if (kIsWeb) {
-        final outputBytes = byteData.buffer.asUint8List();
-        return (
-          path:
-              Uri.dataFromBytes(outputBytes, mimeType: 'image/png').toString(),
-          sizeBytes: outputBytes.length,
-          aspectRatio: outW / outH
-        );
-      }
-      final dir = await ensureMediaDir();
-      final outPath =
-          '${dir.path}${Platform.pathSeparator}img_opt_${DateTime.now().millisecondsSinceEpoch}.png';
-      final file = File(outPath);
-      await file.writeAsBytes(byteData.buffer.asUint8List(), flush: true);
-      return (
-        path: file.path,
-        sizeBytes: await file.length(),
-        aspectRatio: outW / outH,
+      image = await decodeImageFromList(await readPhotoBytes(sourcePath));
+      return await saveEditedPhoto(
+        image,
+        crop: ui.Rect.fromLTWH(cropLeft, cropTop, cropWidth, cropHeight),
+        quarterTurns: rotationDegrees ~/ 90,
+        maxDimension: maxDimension,
       );
     } catch (_) {
       return null;
+    } finally {
+      image?.dispose();
+    }
+  }
+
+  Future<Uint8List> readPhotoBytes(String source) async {
+    if (source.startsWith('assets/')) {
+      final data = await rootBundle.load(source);
+      return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    }
+    final uri = Uri.tryParse(source);
+    if (uri?.scheme == 'data') return uri!.data!.contentAsBytes();
+    if (uri != null && const {'http', 'https', 'blob'}.contains(uri.scheme)) {
+      final response = await http.get(uri).timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
+        throw const FormatException('No se pudo descargar la foto.');
+      }
+      return response.bodyBytes;
+    }
+    return (uri?.scheme == 'file' ? File.fromUri(uri!) : File(source))
+        .readAsBytes();
+  }
+
+  Future<({String path, int sizeBytes, double aspectRatio})> saveEditedPhoto(
+    ui.Image image, {
+    required ui.Rect crop,
+    int quarterTurns = 0,
+    bool mirror = false,
+    List<double>? colorMatrix,
+    int maxDimension = 1280,
+  }) async {
+    final result = await renderPhotoEdit(image,
+        crop: crop,
+        quarterTurns: quarterTurns,
+        mirror: mirror,
+        colorMatrix: colorMatrix,
+        maxDimension: maxDimension);
+    try {
+      final data = await result.toByteData();
+      if (data == null) throw StateError('No se pudo codificar la foto.');
+      final rgba =
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      final jpeg = await compute(_encodeOpaquePhoto,
+          (rgba: rgba, width: result.width, height: result.height));
+      final String ext;
+      final Uint8List bytes;
+      if (jpeg != null) {
+        ext = 'jpg';
+        bytes = jpeg;
+      } else {
+        final png = await result.toByteData(format: ui.ImageByteFormat.png);
+        if (png == null) throw StateError('No se pudo codificar la foto.');
+        ext = 'png';
+        bytes = png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
+      }
+      final String path;
+      if (kIsWeb) {
+        path = Uri.dataFromBytes(bytes,
+                mimeType: ext == 'jpg' ? 'image/jpeg' : 'image/png')
+            .toString();
+      } else {
+        final dir = await ensureMediaDir();
+        path =
+            '${dir.path}${Platform.pathSeparator}img_opt_${DateTime.now().microsecondsSinceEpoch}.$ext';
+        await File(path).writeAsBytes(bytes, flush: true);
+      }
+      return (
+        path: path,
+        sizeBytes: bytes.length,
+        aspectRatio: result.width / result.height
+      );
+    } finally {
+      result.dispose();
+    }
+  }
+
+  @visibleForTesting
+  static Future<ui.Image> renderPhotoEdit(
+    ui.Image image, {
+    required ui.Rect crop,
+    required int quarterTurns,
+    required bool mirror,
+    List<double>? colorMatrix,
+    required int maxDimension,
+  }) async {
+    final rotation = quarterTurns % 4;
+    final sourceWidth = image.width.toDouble();
+    final sourceHeight = image.height.toDouble();
+    final width = rotation.isOdd ? sourceHeight : sourceWidth;
+    final height = rotation.isOdd ? sourceWidth : sourceHeight;
+    final region = ui.Rect.fromLTRB(crop.left * width, crop.top * height,
+            crop.right * width, crop.bottom * height)
+        .intersect(ui.Rect.fromLTWH(0, 0, width, height));
+    if (region.isEmpty) throw ArgumentError.value(crop, 'crop');
+    final scale =
+        math.min(1.0, maxDimension / math.max(region.width, region.height));
+    final outWidth = math.max(1, (region.width * scale).round());
+    final outHeight = math.max(1, (region.height * scale).round());
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder)
+      ..scale(outWidth / region.width, outHeight / region.height)
+      ..translate(-region.left, -region.top);
+    if (mirror) {
+      canvas.translate(width, 0);
+      canvas.scale(-1, 1);
+    }
+    final offset = switch (rotation) {
+      1 => ui.Offset(sourceHeight, 0),
+      2 => ui.Offset(sourceWidth, sourceHeight),
+      3 => ui.Offset(0, sourceWidth),
+      _ => ui.Offset.zero,
+    };
+    canvas
+      ..translate(offset.dx, offset.dy)
+      ..rotate(rotation * math.pi / 2)
+      ..drawImage(
+          image,
+          ui.Offset.zero,
+          ui.Paint()
+            ..filterQuality = ui.FilterQuality.high
+            ..colorFilter = colorMatrix == null
+                ? null
+                : ui.ColorFilter.matrix(colorMatrix));
+    final picture = recorder.endRecording();
+    try {
+      return await picture.toImage(outWidth, outHeight);
+    } finally {
+      picture.dispose();
     }
   }
 

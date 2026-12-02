@@ -103,6 +103,7 @@ class _BentoCardShellState extends State<BentoCardShell> {
             design != BentoCardDesign.editorial ||
             details.border == BentoCardBorder.fine ||
             details.border == BentoCardBorder.strong ||
+            details.paperGrain == BentoPaperGrain.grain ||
             useGradient);
     final showGrain = switch (details.paperGrain) {
       BentoPaperGrain.smooth => false,
@@ -111,6 +112,9 @@ class _BentoCardShellState extends State<BentoCardShell> {
           design != BentoCardDesign.glassTint &&
           design != BentoCardDesign.matte,
     };
+    const grain = Positioned.fill(
+      child: IgnorePointer(child: CustomPaint(painter: _PaperGrainPainter())),
+    );
 
     final targetOpacity = switch (widget.relationHighlight) {
       BentoRelationHighlight.dimmed => 0.35,
@@ -297,6 +301,7 @@ class _BentoCardShellState extends State<BentoCardShell> {
                           ),
                         ),
                       ),
+                    if (showGrain && showFrame) grain,
                     Padding(
                       padding: showFrame
                           ? widget.padding.add(const EdgeInsets.all(6))
@@ -309,14 +314,7 @@ class _BentoCardShellState extends State<BentoCardShell> {
                             )
                           : widget.child,
                     ),
-                    if (showGrain)
-                      const Positioned.fill(
-                        child: IgnorePointer(
-                          child: CustomPaint(
-                            painter: _PaperGrainPainter(),
-                          ),
-                        ),
-                      ),
+                    if (showGrain && !widget.mediaFrame) grain,
                     if (design == BentoCardDesign.doubleFrame &&
                         details.border != BentoCardBorder.hidden)
                       Positioned.fill(

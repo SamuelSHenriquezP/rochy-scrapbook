@@ -1,17 +1,16 @@
 import 'media_editor_surface.dart';
 import 'package:flutter/foundation.dart';
 import '../../services/rochy_protected_media.dart';
-import 'dart:io';
-import '../editorial_image.dart';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/bento_canvas_provider.dart';
+import '../../models/photo_tone.dart';
 import '../../theme/rochy_theme.dart';
 
-/// Abre el recortador visual cómodo de fotos con proporciones, rotación 90°
-/// y compresión automática para Firebase Storage (`<= 1280px` JPEG 78%).
+/// Edita una copia de la foto con una salida de hasta 1280 px por lado.
 Future<String?> showRochyPhotoCropSheet(
   BuildContext context,
   WidgetRef ref, {
@@ -61,7 +60,8 @@ enum _CropAspectPreset {
   landscape('4:3', 4 / 3),
   portrait('3:4', 3 / 4),
   wide('16:9', 16 / 9),
-  polaroid('Polaroid', 4 / 5);
+  story('9:16', 9 / 16),
+  polaroid('4:5', 4 / 5);
 
   const _CropAspectPreset(this.label, this.ratio);
   final String label;
@@ -69,6 +69,18 @@ enum _CropAspectPreset {
 }
 
 enum _DragHandle { none, move, topLeft, topRight, bottomLeft, bottomRight }
+
+enum _PhotoTool { crop, filters, adjust }
+
+enum _Adjustment {
+  light('Brillo'),
+  contrast('Contraste'),
+  saturation('Saturación'),
+  warmth('Temperatura');
+
+  const _Adjustment(this.label);
+  final String label;
+}
 
 class _RochyPhotoCropBody extends ConsumerStatefulWidget {
   const _RochyPhotoCropBody({
@@ -90,7 +102,14 @@ class _RochyPhotoCropBody extends ConsumerStatefulWidget {
 
 class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
   double _rawAspectRatio = 1.0;
-  int _originalBytes = 0;
+  ui.Image? _photo;
+  _PhotoTool _tool = _PhotoTool.crop;
+  PhotoFilter _filter = PhotoFilter.original;
+  _Adjustment _adjustment = _Adjustment.light;
+  final _adjustments = <_Adjustment, double>{};
+  double _intensity = 1;
+  bool _mirror = false;
+  bool _compare = false;
   int _rotationQuarterTurns = 0;
   _CropAspectPreset _preset = _CropAspectPreset.free;
   Rect _cropRect = const Rect.fromLTWH(0, 0, 1, 1);
@@ -98,7 +117,7 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
   Rect? _dragStartCrop;
   Offset? _dragStartLocal;
   bool _saving = false;
-  bool _loadedMeta = false;
+  bool _loadFailed = false;
 
   @override
   void initState() {
@@ -108,25 +127,39 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
 
   Future<void> _loadImageMeta() async {
     try {
-      final bytes = widget.sourcePath.startsWith('data:')
-          ? Uri.parse(widget.sourcePath).data!.contentAsBytes().length
-          : await File(widget.sourcePath).length();
-      final ratio = await ref
+      final bytes = await ref
           .read(mediaAndAuthServiceProvider)
-          .detectImageAspectRatio(widget.sourcePath);
-      if (!mounted) return;
+          .readPhotoBytes(widget.sourcePath);
+      final photo = await decodeImageFromList(bytes);
+      if (!mounted) {
+        photo.dispose();
+        return;
+      }
       setState(() {
-        _originalBytes = bytes;
-        _rawAspectRatio = (ratio != null && ratio > 0.1) ? ratio : 1.0;
-        _loadedMeta = true;
+        _photo = photo;
+        _rawAspectRatio = photo.width / photo.height;
       });
       if (widget.startSquare && mounted) {
         _applyPreset(_CropAspectPreset.square);
       }
     } catch (_) {
-      if (mounted) setState(() => _loadedMeta = true);
+      if (mounted) setState(() => _loadFailed = true);
     }
   }
+
+  @override
+  void dispose() {
+    _photo?.dispose();
+    super.dispose();
+  }
+
+  List<double> get _colorMatrix => _filter.matrix(
+        intensity: _intensity,
+        brightness: _adjustments[_Adjustment.light] ?? 0,
+        contrastAdjustment: _adjustments[_Adjustment.contrast] ?? 0,
+        saturationAdjustment: _adjustments[_Adjustment.saturation] ?? 0,
+        temperature: _adjustments[_Adjustment.warmth] ?? 0,
+      );
 
   double get _effectiveAspectRatio =>
       _rotationQuarterTurns.isOdd ? (1.0 / _rawAspectRatio) : _rawAspectRatio;
@@ -158,10 +191,10 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
     });
   }
 
-  void _rotate90() {
+  void _rotate90(int direction) {
     HapticFeedback.selectionClick();
     setState(() {
-      _rotationQuarterTurns = (_rotationQuarterTurns + 1) % 4;
+      _rotationQuarterTurns = (_rotationQuarterTurns + direction) % 4;
       _cropRect = const Rect.fromLTWH(0, 0, 1, 1);
     });
     if (_preset.ratio != null) _applyPreset(_preset);
@@ -269,42 +302,27 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
   }
 
   Future<void> _save() async {
-    if (_saving) return;
+    final photo = _photo;
+    if (_saving || photo == null) return;
     HapticFeedback.lightImpact();
     setState(() => _saving = true);
     try {
-      final rect = _cropRect;
-      final res = await ref
-          .read(mediaAndAuthServiceProvider)
-          .processCroppedAndCompressedImage(
-            sourcePath: widget.sourcePath,
-            cropLeft: rect.left,
-            cropTop: rect.top,
-            cropWidth: rect.width,
-            cropHeight: rect.height,
-            rotationDegrees: _rotationQuarterTurns * 90,
-            maxDimension: 1280,
-            quality: 78,
+      final res = await ref.read(mediaAndAuthServiceProvider).saveEditedPhoto(
+            photo,
+            crop: _cropRect,
+            quarterTurns: _rotationQuarterTurns,
+            mirror: _mirror,
+            colorMatrix: _colorMatrix,
           );
       if (!mounted) return;
-      if (res == null) throw StateError('No se pudo guardar el recorte');
       Navigator.of(context).pop(res.path);
     } catch (_) {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text(
-            'No se pudo guardar el recorte. Puedes usar la foto original.'),
+        content: Text('No se pudo guardar la foto. Puedes usar la original.'),
       ));
     }
-  }
-
-  String _formatSize(int bytes) {
-    if (bytes <= 0) return '';
-    if (bytes >= 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(bytes / 1024).ceil()} KB';
   }
 
   @override
@@ -344,15 +362,6 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
                           fontSize: 19,
                         ),
                       ),
-                      Text(
-                        _loadedMeta && _originalBytes > 0
-                            ? 'Original: ${_formatSize(_originalBytes)} → Optimizada máx. 1280px'
-                            : 'Ajusta el encuadre · Se comprime sola para la nube',
-                        style: RochyTypography.metadata(
-                          const Color(0xFFD7C8BC),
-                          fontSize: 11,
-                        ),
-                      ),
                     ],
                   ),
                 ),
@@ -367,122 +376,76 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               child: Center(
-                child: AspectRatio(
-                  aspectRatio: _effectiveAspectRatio,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final box =
-                          Size(constraints.maxWidth, constraints.maxHeight);
-                      return GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onPanStart: (details) {
-                          _activeHandle =
-                              _hitTestHandle(details.localPosition, box);
-                          _dragStartCrop = _cropRect;
-                          _dragStartLocal = details.localPosition;
-                        },
-                        onPanUpdate: (details) =>
-                            _onPanUpdate(details.localPosition, box),
-                        onPanEnd: (_) => _activeHandle = _DragHandle.none,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: <Widget>[
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: RotatedBox(
-                                quarterTurns: _rotationQuarterTurns,
-                                child: EditorialImage(
-                                  imageUrl: widget.sourcePath,
-                                  fallbackScene:
-                                      EditorialFallbackScene.handsSunday,
-                                  fit: BoxFit.fill,
-                                ),
+                child: _photo == null
+                    ? _loadFailed
+                        ? const Text(
+                            'No se pudo cargar esta foto para editarla.',
+                            textAlign: TextAlign.center,
+                          )
+                        : const CircularProgressIndicator()
+                    : AspectRatio(
+                        aspectRatio: _effectiveAspectRatio,
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final box = Size(
+                                constraints.maxWidth, constraints.maxHeight);
+                            return GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onPanStart: _tool != _PhotoTool.crop || _saving
+                                  ? null
+                                  : (details) {
+                                      _activeHandle = _hitTestHandle(
+                                          details.localPosition, box);
+                                      _dragStartCrop = _cropRect;
+                                      _dragStartLocal = details.localPosition;
+                                    },
+                              onPanUpdate: _tool != _PhotoTool.crop || _saving
+                                  ? null
+                                  : (details) =>
+                                      _onPanUpdate(details.localPosition, box),
+                              onPanEnd: (_) => _activeHandle = _DragHandle.none,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: <Widget>[
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Transform.flip(
+                                      flipX: _mirror,
+                                      child: RotatedBox(
+                                        quarterTurns: _rotationQuarterTurns,
+                                        child: ColorFiltered(
+                                          colorFilter: ColorFilter.matrix(
+                                              _compare
+                                                  ? PhotoFilter.original
+                                                      .matrix()
+                                                  : _colorMatrix),
+                                          child: RawImage(
+                                              image: _photo, fit: BoxFit.fill),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (_tool == _PhotoTool.crop ||
+                                      _cropRect !=
+                                          const Rect.fromLTWH(0, 0, 1, 1))
+                                    IgnorePointer(
+                                        child: CustomPaint(
+                                      painter: _CropOverlayPainter(
+                                        normRect: _cropRect,
+                                        accent: theme.terracotta,
+                                        showHandles: _tool == _PhotoTool.crop,
+                                      ),
+                                    )),
+                                ],
                               ),
-                            ),
-                            CustomPaint(
-                              painter: _CropOverlayPainter(
-                                normRect: _cropRect,
-                                accent: theme.terracotta,
-                              ),
-                            ),
-                          ],
+                            );
+                          },
                         ),
-                      );
-                    },
-                  ),
-                ),
+                      ),
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(children: [
-              const Expanded(child: Text('Arrastra el marco o sus esquinas')),
-              IconButton(
-                  tooltip: 'Restablecer',
-                  onPressed: _saving
-                      ? null
-                      : () {
-                          _rotationQuarterTurns = 0;
-                          _cropRect = const Rect.fromLTWH(0, 0, 1, 1);
-                          _applyPreset(widget.startSquare
-                              ? _CropAspectPreset.square
-                              : _CropAspectPreset.free);
-                        },
-                  icon: const Icon(Icons.restart_alt)),
-            ]),
-          ),
-          SizedBox(
-            height: 48,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              children: <Widget>[
-                ActionChip(
-                  avatar: const Icon(
-                    Icons.rotate_90_degrees_cw_rounded,
-                    size: 16,
-                    color: Colors.white,
-                  ),
-                  backgroundColor: Colors.white.withValues(alpha: 0.10),
-                  side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                  label: const Text(
-                    'Rotar',
-                    style: TextStyle(color: Colors.white, fontSize: 12),
-                  ),
-                  onPressed: _saving ? null : _rotate90,
-                ),
-                const SizedBox(width: 8),
-                ..._CropAspectPreset.values.map((preset) {
-                  final selected = _preset == preset;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      selected: selected,
-                      selectedColor: theme.terracotta,
-                      checkmarkColor: Colors.white,
-                      backgroundColor: Colors.white.withValues(alpha: 0.08),
-                      side: BorderSide(
-                        color: selected
-                            ? theme.terracotta
-                            : Colors.white.withValues(alpha: 0.18),
-                      ),
-                      label: Text(
-                        preset.label,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
-                        ),
-                      ),
-                      onSelected: _saving ? null : (_) => _applyPreset(preset),
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
+          if (_photo != null) _editingTools(),
           SafeArea(
             top: false,
             child: Padding(
@@ -515,7 +478,7 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: const StadiumBorder(),
                       ),
-                      onPressed: _saving ? null : _save,
+                      onPressed: _saving || _photo == null ? null : _save,
                       icon: _saving
                           ? const SizedBox(
                               width: 16,
@@ -525,9 +488,9 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
                                 color: Colors.white,
                               ),
                             )
-                          : const Icon(Icons.crop_rounded, size: 18),
+                          : const Icon(Icons.check_rounded, size: 18),
                       label: Text(
-                        _saving ? 'Comprimiendo…' : 'Recortar y guardar',
+                        _saving ? 'Guardando…' : 'Guardar foto',
                       ),
                     ),
                   ),
@@ -539,16 +502,190 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
       ),
     );
   }
+
+  Widget _editingTools() {
+    final value = _adjustments[_adjustment] ?? 0;
+    return IgnorePointer(
+      ignoring: _saving,
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (final (tool, label) in const [
+                (_PhotoTool.crop, 'Recorte'),
+                (_PhotoTool.filters, 'Filtros'),
+                (_PhotoTool.adjust, 'Ajustes'),
+              ])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: ChoiceChip(
+                      label: Text(label),
+                      selected: _tool == tool,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() {
+                        _tool = tool;
+                        _compare = false;
+                      }),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (_tool == _PhotoTool.crop) ...[
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            IconButton(
+              tooltip: 'Girar a la izquierda',
+              onPressed: () => _rotate90(-1),
+              icon: const Icon(Icons.rotate_left),
+            ),
+            IconButton(
+              tooltip: 'Girar a la derecha',
+              onPressed: () => _rotate90(1),
+              icon: const Icon(Icons.rotate_right),
+            ),
+            IconButton(
+              tooltip: 'Voltear horizontalmente',
+              isSelected: _mirror,
+              selectedIcon: const Icon(Icons.flip, color: Color(0xFFF2AC90)),
+              onPressed: () => setState(() {
+                _mirror = !_mirror;
+                _cropRect = Rect.fromLTWH(1 - _cropRect.right, _cropRect.top,
+                    _cropRect.width, _cropRect.height);
+              }),
+              icon: const Icon(Icons.flip),
+            ),
+            IconButton(
+              tooltip: 'Restablecer encuadre',
+              onPressed: () {
+                _mirror = false;
+                _rotationQuarterTurns = 0;
+                _cropRect = const Rect.fromLTWH(0, 0, 1, 1);
+                _applyPreset(widget.startSquare
+                    ? _CropAspectPreset.square
+                    : _CropAspectPreset.free);
+              },
+              icon: const Icon(Icons.restart_alt),
+            ),
+          ]),
+          _toolStrip([
+            for (final preset in _CropAspectPreset.values)
+              ChoiceChip(
+                label: Text(preset.label),
+                selected: _preset == preset,
+                onSelected: (_) => _applyPreset(preset),
+              ),
+          ]),
+        ] else ...[
+          if (_tool == _PhotoTool.filters) ...[
+            _toolStrip([
+              for (final filter in PhotoFilter.values)
+                ChoiceChip(
+                  label: Text(filter.label),
+                  selected: _filter == filter,
+                  onSelected: (_) => setState(() {
+                    _filter = filter;
+                    _intensity = 1;
+                    _compare = false;
+                  }),
+                ),
+            ]),
+            if (_filter != PhotoFilter.original)
+              _tuningSlider(
+                  'Intensidad',
+                  _intensity,
+                  0,
+                  1,
+                  (value) => setState(() {
+                        _intensity = value;
+                        _compare = false;
+                      })),
+          ] else ...[
+            _toolStrip([
+              for (final adjustment in _Adjustment.values)
+                ChoiceChip(
+                  label: Text(adjustment.label),
+                  selected: _adjustment == adjustment,
+                  onSelected: (_) => setState(() => _adjustment = adjustment),
+                ),
+            ]),
+            _tuningSlider(
+                _adjustment.label,
+                value,
+                -.6,
+                .6,
+                (value) => setState(() {
+                      _adjustments[_adjustment] = value;
+                      _compare = false;
+                    })),
+          ],
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            TextButton.icon(
+              onPressed: () => setState(() => _compare = !_compare),
+              icon: const Icon(Icons.compare_outlined, size: 18),
+              label: Text(_compare ? 'Ver edición' : 'Ver sin ajustes'),
+            ),
+            IconButton(
+              tooltip: 'Restablecer color',
+              onPressed: () => setState(() {
+                _filter = PhotoFilter.original;
+                _intensity = 1;
+                _adjustments.clear();
+                _compare = false;
+              }),
+              icon: const Icon(Icons.restart_alt),
+            ),
+          ]),
+        ],
+      ]),
+    );
+  }
+
+  Widget _toolStrip(List<Widget> items) => SizedBox(
+        height: 46,
+        child: ListView.separated(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          scrollDirection: Axis.horizontal,
+          itemCount: items.length,
+          itemBuilder: (_, index) => items[index],
+          separatorBuilder: (_, __) => const SizedBox(width: 8),
+        ),
+      );
+
+  Widget _tuningSlider(String label, double value, double min, double max,
+          ValueChanged<double> onChanged) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(children: [
+          Text('$label ${(value * 100).round()} %'),
+          Expanded(
+            child: Slider(
+              value: value,
+              min: min,
+              max: max,
+              divisions: (max * 100 - min * 100).round(),
+              semanticFormatterCallback: (value) =>
+                  '$label ${(value * 100).round()} por ciento',
+              onChanged: onChanged,
+            ),
+          ),
+        ]),
+      );
 }
 
 class _CropOverlayPainter extends CustomPainter {
   const _CropOverlayPainter({
     required this.normRect,
     required this.accent,
+    required this.showHandles,
   });
 
   final Rect normRect;
   final Color accent;
+  final bool showHandles;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -566,6 +703,7 @@ class _CropOverlayPainter extends CustomPainter {
       ..addRect(crop)
       ..fillType = PathFillType.evenOdd;
     canvas.drawPath(maskPath, dimPaint);
+    if (!showHandles) return;
 
     // Borde exterior blanco
     canvas.drawRect(
@@ -619,6 +757,8 @@ class _CropOverlayPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CropOverlayPainter oldDelegate) {
-    return oldDelegate.normRect != normRect || oldDelegate.accent != accent;
+    return oldDelegate.normRect != normRect ||
+        oldDelegate.accent != accent ||
+        oldDelegate.showHandles != showHandles;
   }
 }

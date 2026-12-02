@@ -154,11 +154,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Foto 1'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Mostrar foto completa'));
-    final slider = tester.widget<Slider>(find.byType(Slider).first);
+    expect(find.text('Encuadre de foto 1'), findsOneWidget);
+    await tester.ensureVisible(find.text('Foto completa'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Foto completa'));
+    final zoom = find.byKey(const ValueKey('strip_preview_zoom'));
+    final slider = tester.widget<Slider>(zoom);
     slider.onChanged!(.75);
-    await tester.pump();
-    await tester.tap(find.text('Aplicar'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('Opciones de la foto').first);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Opciones de la foto').first);
     await tester.pumpAndSettle();
@@ -187,9 +191,8 @@ void main() {
     await tester.ensureVisible(find.text('Foto 8'));
     await tester.tap(find.text('Foto 8'));
     await tester.pumpAndSettle();
-    tester.widget<Slider>(find.byType(Slider).first).onChanged!(1.4);
-    await tester.pump();
-    await tester.tap(find.text('Aplicar'));
+    expect(find.text('Encuadre de foto 8'), findsOneWidget);
+    tester.widget<Slider>(zoom).onChanged!(1.4);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
@@ -399,6 +402,14 @@ void main() {
       await tester.pumpAndSettle();
       if (layout != 'carousel') {
         expect(find.byType(PhotoStripTile), findsNWidgets(8));
+      }
+      if (layout == 'collage') {
+        await tester.tap(find.byType(PhotoStripTile).at(5));
+        await tester.pumpAndSettle();
+        expect(find.text('6 / 8'), findsOneWidget);
+        expect(find.text('Pie de foto 6'), findsOneWidget);
+        await tester.tap(find.byTooltip('Cerrar visor'));
+        await tester.pumpAndSettle();
       }
       expect(tester.takeException(), isNull);
     }

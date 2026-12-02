@@ -1876,6 +1876,9 @@ class PhotoStripFrame {
 class PhotoStripPayload extends BentoPayload {
   static const maxPhotos = 8;
 
+  static int automaticColumns({required int colSpan, required int rowSpan}) =>
+      colSpan == 1 ? 2 : (rowSpan <= 2 ? 4 : 3);
+
   const PhotoStripPayload({
     required this.title,
     required this.imageUrls,
@@ -1916,13 +1919,16 @@ class PhotoStripPayload extends BentoPayload {
       rows.add(size);
       remaining -= size;
     }
-    final columns = collageColumns >= 2 && collageColumns <= 4
-        ? collageColumns
-        : defaultColumns;
+    final fixedColumns = collageColumns >= 2 && collageColumns <= 4;
+    final columns = fixedColumns ? collageColumns : defaultColumns.clamp(1, 4);
+    var lines = (remaining / columns).ceil();
     while (remaining > 0) {
-      final size = columns.clamp(1, remaining);
+      final size = fixedColumns
+          ? columns.clamp(1, remaining)
+          : (remaining / lines).ceil();
       rows.add(size);
       remaining -= size;
+      lines--;
     }
     return rows;
   }
@@ -1994,8 +2000,10 @@ class PhotoStripPayload extends BentoPayload {
     final columns = json['collageColumns'];
     return PhotoStripPayload(
       title: json['title'] as String? ?? 'Mini-álbum',
-      imageUrls:
-          List<String>.from(json['imageUrls'] as List<dynamic>? ?? const []),
+      imageUrls: (json['imageUrls'] as List? ?? const [])
+          .take(maxPhotos)
+          .map((value) => value is String ? value : '')
+          .toList(),
       caption: json['caption'] as String? ?? '',
       layoutMode: json['layoutMode'] as String? ?? 'collage',
       collageColumns:

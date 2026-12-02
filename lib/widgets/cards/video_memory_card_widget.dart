@@ -209,7 +209,7 @@ class _VideoMemoryCardWidgetState extends ConsumerState<VideoMemoryCardWidget> {
 
   @override
   Widget build(BuildContext context) {
-    final titleInk = Color(widget.node.customTextColorHex ?? 0xFFFAF7F2);
+    final titleInk = widget.theme.resolveMediaOverlayInk(widget.node);
     final scrim = titleInk.computeLuminance() < .22
         ? const Color(0xFFFAF7F2)
         : const Color(0xFF1A110C);

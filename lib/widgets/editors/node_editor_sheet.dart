@@ -214,6 +214,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   int _selectedStripPhoto = 0;
   bool _pickingStripPhotos = false;
   bool _previewStripLayout = false;
+  final _stripPreviewKey = GlobalKey();
   List<PhotoStripFrame> _stripFrames = [];
   List<String> _stripCaptions = [];
   bool _showPreview = false;
@@ -1225,26 +1226,30 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     return cropped;
   }
 
-  Future<void> _recropCurrentPhoto() async {
-    final current = _mediaLinkCtrl.text.trim();
-    if (current.isEmpty || current.startsWith('http')) return;
+  Future<String?> _editPhotoSource(String source) async {
+    if (source.isEmpty) return null;
     HapticFeedback.selectionClick();
-    final cropped = await showRochyPhotoCropSheet(
+    return showRochyPhotoCropSheet(
       context,
       ref,
-      sourcePath: current,
+      sourcePath: source,
       theme: widget.theme,
     );
-    if (cropped == null || !mounted) return;
-    final ratio = await ref
-        .read(mediaAndAuthServiceProvider)
-        .detectImageAspectRatio(cropped);
-    if (!mounted) return;
+  }
+
+  Future<void> _editCurrentPhoto(TextEditingController controller) async {
+    final source = controller.text.trim();
+    final edited = await _editPhotoSource(source);
+    if (!mounted ||
+        edited == null ||
+        edited == source ||
+        controller.text.trim() != source) {
+      return;
+    }
     setState(() {
-      _mediaLinkCtrl.text = cropped;
-      _useLinkSource = false;
+      controller.text = edited;
+      if (identical(controller, _mediaLinkCtrl)) _useLinkSource = false;
     });
-    _applyAspectRatioToGrid(ratio);
   }
 
   Future<void> _pickPhoto(ImageSource source) async {
@@ -1305,8 +1310,11 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   }
 
   Widget _customStripRows() {
-    final payload = _buildPayload() as PhotoStripPayload;
-    final rows = payload.resolveCollageRows(defaultColumns: 2);
+    final node = _buildDraftNode();
+    final payload = node.payload as PhotoStripPayload;
+    final columns = PhotoStripPayload.automaticColumns(
+        colSpan: node.colSpan, rowSpan: node.rowSpan);
+    final rows = payload.resolveCollageRows(defaultColumns: columns);
     var remaining = _stripImages.length;
     final controls = <Widget>[];
     for (var i = 0; i < rows.length; i++) {
@@ -1333,7 +1341,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                 final updated = List<int>.of(rows)..[i] = count;
                 setState(() => _stripRows = payload
                     .copyWith(collageRows: updated)
-                    .resolveCollageRows(defaultColumns: 2));
+                    .resolveCollageRows(defaultColumns: columns));
               },
             ),
           ),
@@ -1361,10 +1369,10 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   Widget _photoStripPreview(RochyThemeData theme) {
     final node = _buildDraftNode();
     final payload = node.payload as PhotoStripPayload;
-    final selected = _selectedStripPhoto;
+    final selected = _selectedStripPhoto.clamp(0, payload.imageUrls.length - 1);
     final frame = payload.frameAt(selected);
-    void setFrame(PhotoStripFrame frame) =>
-        setState(() => _stripFrames[selected] = frame);
+    void updateFrame(PhotoStripFrame Function(PhotoStripFrame) update) =>
+        setState(() => _stripFrames[selected] = update(_stripFrames[selected]));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1376,10 +1384,11 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         ),
         const SizedBox(height: 8),
         SizedBox(
+          key: _stripPreviewKey,
           width: double.infinity,
           height: 230,
           child: LayoutBuilder(builder: (context, bounds) {
-            final column = (bounds.maxWidth - 10) / 2;
+            final column = (bounds.maxWidth - 13) / 2;
             return FittedBox(
               fit: BoxFit.scaleDown,
               child: SizedBox(
@@ -1391,6 +1400,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                   theme: theme,
                   relationHighlight: BentoRelationHighlight.normal,
                   showPaperGrain: false,
+                  previewPhotoIndex: selected,
                   onPreviewPageChanged: (index) =>
                       setState(() => _selectedStripPhoto = index),
                   editTile: (index, photo) => PhotoStripPreviewTile(
@@ -1424,7 +1434,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           label: '${(frame.zoom * 100).round()} %',
           onChangeStart: (_) => _beginDraftGesture(),
           onChangeEnd: (_) => _endDraftGesture(),
-          onChanged: (zoom) => setFrame(frame.copyWith(zoom: zoom)),
+          onChanged: (zoom) =>
+              updateFrame((current) => current.copyWith(zoom: zoom)),
         ),
         Wrap(
           spacing: 8,
@@ -1432,12 +1443,13 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             FilterChip(
               label: const Text('Foto completa'),
               selected: frame.contain,
-              onSelected: (value) => setFrame(value
+              onSelected: (value) => updateFrame((current) => value
                   ? const PhotoStripFrame(contain: true)
-                  : frame.copyWith(contain: false)),
+                  : current.copyWith(contain: false)),
             ),
             TextButton(
-              onPressed: () => setFrame(frame.copyWith(x: 0, y: 0, zoom: 1)),
+              onPressed: () => updateFrame(
+                  (current) => current.copyWith(x: 0, y: 0, zoom: 1)),
               child: const Text('Centrar foto'),
             ),
           ],
@@ -1560,6 +1572,9 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                             PopupMenuItem(
                                 value: 'caption',
                                 child: Text('Editar pie de foto')),
+                            PopupMenuItem(
+                                value: 'edit',
+                                child: Text('Recorte, filtros y ajustes')),
                             PopupMenuItem(
                                 value: 'replace',
                                 child: Text('Reemplazar desde galería')),
@@ -1740,6 +1755,22 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                     ),
                   ),
                   const SizedBox(width: 10),
+                  IconButton(
+                    tooltip: 'Editar foto de la polaroid ${i + 1}',
+                    onPressed: () async {
+                      final item = _threadPhotos[i];
+                      final edited = await _editPhotoSource(item.imageUrl);
+                      if (mounted &&
+                          edited != null &&
+                          edited != item.imageUrl &&
+                          i < _threadPhotos.length &&
+                          identical(item, _threadPhotos[i])) {
+                        setState(() =>
+                            _threadPhotos[i] = item.copyWith(imageUrl: edited));
+                      }
+                    },
+                    icon: const Icon(Icons.tune_rounded, size: 19),
+                  ),
                   Expanded(
                     child: TextField(
                       controller: i < _threadCaptionCtrls.length
@@ -2093,18 +2124,18 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     });
   }
 
-  Future<void> _editStripFrame(int index) async {
-    final source = _stripImages[index];
-    final frame = await _editMediaFrame(
-        title: 'Encuadre de foto ${index + 1}',
-        source: source,
-        initial: _stripFrames[index]);
-    if (mounted &&
-        frame != null &&
-        index < _stripImages.length &&
-        _stripImages[index] == source) {
-      setState(() => _stripFrames[index] = frame);
-    }
+  void _editStripFrame(int index) {
+    setState(() {
+      _selectedStripPhoto = index;
+      _previewStripLayout = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final previewContext = _stripPreviewKey.currentContext;
+      if (previewContext != null) {
+        Scrollable.ensureVisible(previewContext,
+            duration: const Duration(milliseconds: 180), alignment: .12);
+      }
+    });
   }
 
   Future<void> _editThreadFrame(int index) async {
@@ -2145,6 +2176,9 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     String? value;
     if (action == 'replace') {
       value = await _pickAndCropCompressedPhoto(ImageSource.gallery);
+    } else if (action == 'edit') {
+      value = await _editPhotoSource(source);
+      if (value == source) return;
     } else {
       final caption = action == 'caption';
       var draft = caption ? _stripCaptions[index] : '';
@@ -2192,7 +2226,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         _stripCaptions[index] = value!;
       } else {
         _stripImages[index] = value!;
-        _stripFrames[index] = const PhotoStripFrame();
+        if (action != 'edit') _stripFrames[index] = const PhotoStripFrame();
       }
     });
   }
@@ -2275,13 +2309,19 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   }
 
   Widget _frameControls(RochyThemeData theme, {bool video = false}) {
-    final source =
-        video ? _videoPosterCtrl.text.trim() : _mediaLinkCtrl.text.trim();
+    final photo = video ? _videoPosterCtrl : _mediaLinkCtrl;
+    final source = photo.text.trim();
     final hasMedia = source.isNotEmpty ||
         (video &&
             (_useLinkSource ? _mediaLinkCtrl.text.trim() : _videoSource)
                 .isNotEmpty);
     return Wrap(spacing: 8, children: [
+      if (source.isNotEmpty)
+        OutlinedButton.icon(
+          onPressed: () => _editCurrentPhoto(photo),
+          icon: const Icon(Icons.tune_rounded),
+          label: Text(video ? 'Editar foto de portada' : 'Editar foto'),
+        ),
       OutlinedButton.icon(
         onPressed: !hasMedia
             ? null
@@ -3056,8 +3096,6 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                   !_mediaLinkCtrl.text.startsWith('http'),
               onGallery: () => _pickPhoto(ImageSource.gallery),
               onCamera: () => _pickPhoto(ImageSource.camera),
-              onCropExisting: _recropCurrentPhoto,
-              cropLabel: 'Recortar foto',
             )
           else
             _field(
@@ -3194,8 +3232,6 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                   !_mediaLinkCtrl.text.startsWith('http'),
               onGallery: () => _pickPhoto(ImageSource.gallery),
               onCamera: () => _pickPhoto(ImageSource.camera),
-              onCropExisting: _recropCurrentPhoto,
-              cropLabel: 'Recortar foto',
             )
           else
             _field('Link de carátula', _mediaLinkCtrl, 'https://...', theme),
@@ -3434,8 +3470,6 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                   !_mediaLinkCtrl.text.startsWith('http'),
               onGallery: () => _pickPhoto(ImageSource.gallery),
               onCamera: () => _pickPhoto(ImageSource.camera),
-              onCropExisting: _recropCurrentPhoto,
-              cropLabel: 'Recortar portada',
             )
           else
             _field(
@@ -3490,7 +3524,6 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                   selected: _stripLayout == entry.key,
                   onSelected: (_) => setState(() {
                         _stripLayout = entry.key;
-                        if (_stripLayout == 'carousel') _selectedStripPhoto = 0;
                       })),
           ]),
           if (_stripLayout == 'collage') ...[
@@ -3513,9 +3546,6 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             TextButton.icon(
               onPressed: () => setState(() {
                 _previewStripLayout = !_previewStripLayout;
-                if (_previewStripLayout && _stripLayout == 'carousel') {
-                  _selectedStripPhoto = 0;
-                }
               }),
               icon: Icon(_previewStripLayout
                   ? Icons.visibility_off_outlined
@@ -3644,8 +3674,6 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                   !_mediaLinkCtrl.text.startsWith('http'),
               onGallery: () => _pickPhoto(ImageSource.gallery),
               onCamera: () => _pickPhoto(ImageSource.camera),
-              onCropExisting: _recropCurrentPhoto,
-              cropLabel: 'Recortar foto',
             )
           else
             _field('Link de foto (opcional)', _mediaLinkCtrl, 'https://...',
@@ -4475,14 +4503,27 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     );
   }
 
+  bool get _hasMediaOverlay =>
+      widget.type == BentoNodeType.photoHero ||
+      widget.type == BentoNodeType.videoMemory;
+
+  Color _designInk(RochyThemeData theme, BentoNode node) => _hasMediaOverlay
+      ? theme.resolveMediaOverlayInk(node)
+      : theme.resolveNodePrimaryInk(node);
+
   Future<void> _chooseDesignColor(RochyThemeData theme,
       {required bool ink}) async {
     final node = _buildDraftNode();
-    final color = ink
-        ? theme.resolveNodePrimaryInk(node)
-        : theme.resolveNodeBackground(node);
+    final color =
+        ink ? _designInk(theme, node) : theme.resolveNodeBackground(node);
     final chosen = await _showEditorColor(
-        theme, color, ink ? 'Color del texto' : 'Color del fondo');
+        theme,
+        color,
+        ink
+            ? 'Color del texto'
+            : _hasMediaOverlay
+                ? 'Color del marco'
+                : 'Color del fondo');
     if (!mounted || chosen == null) return;
     setState(() {
       if (ink) {
@@ -4631,9 +4672,14 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   List<Widget> _buildStep2DesignControls(RochyThemeData theme) {
     final node = _buildDraftNode();
     final background = theme.resolveNodeBackground(node);
-    final foreground = theme.resolveNodePrimaryInk(node);
-    final fullMedia = widget.type == BentoNodeType.photoHero ||
-        widget.type == BentoNodeType.videoMemory;
+    final foreground = _designInk(theme, node);
+    final fullMedia = _hasMediaOverlay;
+    final hasVisibleTitle =
+        !fullMedia || (_showMediaLabels && _titleCtrl.text.trim().isNotEmpty);
+    final hasVisibleLabels = !fullMedia ||
+        (_showMediaLabels &&
+            [_titleCtrl, _secondaryCtrl, _tertiaryCtrl]
+                .any((field) => field.text.trim().isNotEmpty));
     return [
       const SizedBox(height: 12),
       if (_designPage == 0) ...[
@@ -4662,46 +4708,48 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                 onPressed: () => setState(() => _customBgColorHex = null),
                 child: const Text('Volver a la paleta')),
         ]),
-        const SizedBox(height: 12),
-        _sectionLabel('Color del texto', theme),
-        _designOptions([
-          _DesignOption(
-              theme: theme,
-              icon: Icons.auto_awesome_outlined,
-              label: 'Automático',
-              selected: _customTextColorHex == null,
-              onTap: () => setState(() => _customTextColorHex = null)),
-          for (final (label, color) in const [
-            ('Tinta café', Color(0xFF382923)),
-            ('Tinta verde', Color(0xFF28483B)),
-            ('Tinta crema', Color(0xFFFFF5E5)),
-          ])
+        if (hasVisibleLabels) ...[
+          const SizedBox(height: 12),
+          _sectionLabel('Color del texto', theme),
+          _designOptions([
             _DesignOption(
-              theme: theme,
-              swatch: color,
-              label: label,
-              selected: _customTextColorHex == color.toARGB32(),
-              onTap: () =>
-                  setState(() => _customTextColorHex = color.toARGB32()),
-            ),
-        ]),
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: OutlinedButton.icon(
-              onPressed: () => _chooseDesignColor(theme, ink: true),
-              icon: Icon(Icons.format_color_text, color: foreground),
-              label: const Text('Elegir color personalizado')),
-        ),
-        if (!fullMedia &&
-            _customTextColorHex != null &&
-            RochyThemeData.contrastRatio(foreground, background) < 4.5)
+                theme: theme,
+                icon: Icons.auto_awesome_outlined,
+                label: 'Automático',
+                selected: _customTextColorHex == null,
+                onTap: () => setState(() => _customTextColorHex = null)),
+            for (final (label, color) in const [
+              ('Tinta café', Color(0xFF382923)),
+              ('Tinta verde', Color(0xFF28483B)),
+              ('Tinta crema', Color(0xFFFFF5E5)),
+            ])
+              _DesignOption(
+                theme: theme,
+                swatch: color,
+                label: label,
+                selected: _customTextColorHex == color.toARGB32(),
+                onTap: () =>
+                    setState(() => _customTextColorHex = color.toARGB32()),
+              ),
+          ]),
           Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                  'Este color puede ser difícil de leer sobre el fondo.',
-                  style: TextStyle(color: theme.inkSecondary))),
+            padding: const EdgeInsets.only(top: 6),
+            child: OutlinedButton.icon(
+                onPressed: () => _chooseDesignColor(theme, ink: true),
+                icon: Icon(Icons.format_color_text, color: foreground),
+                label: const Text('Elegir color personalizado')),
+          ),
+          if (!fullMedia &&
+              _customTextColorHex != null &&
+              RochyThemeData.contrastRatio(foreground, background) < 4.5)
+            Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                    'Este color puede ser difícil de leer sobre el fondo.',
+                    style: TextStyle(color: theme.inkSecondary))),
+        ],
         const SizedBox(height: 12),
-        _sectionLabel('Degradado', theme),
+        _sectionLabel(fullMedia ? 'Degradado del marco' : 'Degradado', theme),
         _designOptions([
           for (final (direction, label, icon) in const [
             (null, 'Uniforme', Icons.rectangle_outlined),
@@ -4728,7 +4776,14 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             ),
         ]),
       ],
-      if (_designPage == 1) ...[
+      if (_designPage == 1 && !hasVisibleTitle)
+        Text(
+          _showMediaLabels
+              ? 'Añade un título en Contenido para personalizarlo.'
+              : 'Activa las etiquetas en Contenido para personalizar el título.',
+          style: TextStyle(color: theme.inkSecondary),
+        ),
+      if (_designPage == 1 && hasVisibleTitle) ...[
         _sectionLabel('Fuente del título', theme),
         _designOptions([
           for (final font in BentoFontStyle.values)
@@ -4837,7 +4892,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               () => _cardDetails = _cardDetails.copyWith(shadow: value)),
         ),
         _appearanceChoice(
-          'Grano del papel',
+          fullMedia ? 'Grano del marco' : 'Grano del papel',
           theme,
           _cardDetails.paperGrain,
           const [

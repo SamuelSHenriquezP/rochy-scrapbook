@@ -127,6 +127,9 @@ class RochyThemeData {
   Color resolveNodeSecondaryInk(BentoNode node) =>
       resolveNodePrimaryInk(node).withValues(alpha: .82);
 
+  Color resolveMediaOverlayInk(BentoNode node) =>
+      Color(node.customTextColorHex ?? 0xFFFAF7F2);
+
   ThemeData toMaterialTheme() {
     final base = brightness == Brightness.dark
         ? ThemeData.dark(useMaterial3: true)

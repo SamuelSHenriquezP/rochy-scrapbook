@@ -9,8 +9,7 @@ import '../../theme/rochy_theme.dart';
 import '../editorial_image.dart';
 import 'bento_card_shell.dart';
 
-/// Tarjeta mini-álbum con collage o carrusel.
-/// o modo deslizable con visor ampliado al tocar.
+/// Tarjeta mini-álbum con collage, carrusel y visor ampliado.
 class PhotoStripCardWidget extends ConsumerStatefulWidget {
   const PhotoStripCardWidget({
     super.key,
@@ -20,6 +19,7 @@ class PhotoStripCardWidget extends ConsumerStatefulWidget {
     required this.relationHighlight,
     this.showPaperGrain = true,
     this.editTile,
+    this.previewPhotoIndex,
     this.onPreviewPageChanged,
   });
 
@@ -29,6 +29,7 @@ class PhotoStripCardWidget extends ConsumerStatefulWidget {
   final BentoRelationHighlight relationHighlight;
   final bool showPaperGrain;
   final Widget Function(int index, Widget photo)? editTile;
+  final int? previewPhotoIndex;
   final ValueChanged<int>? onPreviewPageChanged;
 
   @override
@@ -37,8 +38,38 @@ class PhotoStripCardWidget extends ConsumerStatefulWidget {
 }
 
 class _PhotoStripCardWidgetState extends ConsumerState<PhotoStripCardWidget> {
-  final PageController _pageCtrl = PageController();
-  int _pageIndex = 0;
+  late final PageController _pageCtrl;
+  late int _pageIndex;
+
+  int _boundedPage(int index) => index.clamp(
+      0, math.max(0, widget.payload.withAvailablePhotos.imageUrls.length - 1));
+
+  @override
+  void initState() {
+    super.initState();
+    _pageIndex = _boundedPage(widget.previewPhotoIndex ?? 0);
+    _pageCtrl = PageController(initialPage: _pageIndex, keepPage: false);
+  }
+
+  @override
+  void didUpdateWidget(covariant PhotoStripCardWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = _boundedPage(widget.previewPhotoIndex ?? _pageIndex);
+    if (next == _pageIndex &&
+        widget.payload.layoutMode == oldWidget.payload.layoutMode) {
+      return;
+    }
+    _pageIndex = next;
+    if (widget.payload.layoutMode != 'carousel') return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          _pageCtrl.hasClients &&
+          widget.payload.layoutMode == 'carousel' &&
+          _pageCtrl.page?.round() != _pageIndex) {
+        _pageCtrl.jumpToPage(_pageIndex);
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -46,7 +77,7 @@ class _PhotoStripCardWidgetState extends ConsumerState<PhotoStripCardWidget> {
     super.dispose();
   }
 
-  void _openGalleryModal(PhotoStripPayload payload) {
+  void _openGalleryModal(PhotoStripPayload payload, int index) {
     HapticFeedback.lightImpact();
     showDialog<void>(
       context: context,
@@ -54,7 +85,7 @@ class _PhotoStripCardWidgetState extends ConsumerState<PhotoStripCardWidget> {
       builder: (dialogContext) => _PhotoStripModal(
         payload: payload,
         images: payload.imageUrls,
-        initialIndex: _pageIndex.clamp(0, payload.imageUrls.length - 1),
+        initialIndex: index.clamp(0, payload.imageUrls.length - 1),
       ),
     );
   }
@@ -67,14 +98,19 @@ class _PhotoStripCardWidgetState extends ConsumerState<PhotoStripCardWidget> {
     final payload = widget.payload.withAvailablePhotos;
     final images = payload.imageUrls;
     final background = payload.photoBackgroundHex == null
-        ? null
+        ? bgColor
         : Color(payload.photoBackgroundHex!);
     Widget tile(int index) {
       final photo = PhotoStripTile(
           source: images[index],
           frame: payload.frameAt(index),
           backgroundColor: background);
-      return widget.editTile?.call(index, photo) ?? photo;
+      if (widget.editTile != null) return widget.editTile!(index, photo);
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _openGalleryModal(payload, index),
+        child: photo,
+      );
     }
 
     return BentoCardShell(
@@ -83,10 +119,9 @@ class _PhotoStripCardWidgetState extends ConsumerState<PhotoStripCardWidget> {
       backgroundColor: bgColor,
       relationHighlight: widget.relationHighlight,
       showPaperGrain: widget.showPaperGrain,
-      padding: const EdgeInsets.all(11),
       onTap: images.isEmpty || widget.editTile != null
           ? null
-          : () => _openGalleryModal(payload),
+          : () => _openGalleryModal(payload, _pageIndex),
       onLongPress: widget.editTile != null
           ? null
           : () => ref
@@ -94,187 +129,215 @@ class _PhotoStripCardWidgetState extends ConsumerState<PhotoStripCardWidget> {
               .toggleNodeFocus(widget.node.id),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final compact = constraints.maxHeight < 120;
+          final textHeight = MediaQuery.textScalerOf(context).scale(42);
+          final compact =
+              constraints.maxHeight < math.max(120, 50 + textHeight);
           final isCarousel = widget.payload.layoutMode == 'carousel';
-          final margin = math.min(payload.photoMargin.toDouble(),
-              constraints.biggest.shortestSide * .15);
+          final inset = compact ? 5.0 : 11.0;
+          final margin = math.min(
+              payload.photoMargin.toDouble(),
+              math.max(0.0, constraints.biggest.shortestSide - inset * 2) *
+                  (compact ? .065 : .12));
 
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              if (!compact || images.isEmpty) ...<Widget>[
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: BentoAlignedText(
-                        widget.payload.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        node: widget.node,
-                        style: RochyTypography.resolveCardTitle(
-                          widget.node.fontStyle,
-                          primaryInk,
-                          fontSize: 15 * widget.node.titleScale,
-                          fontWeight: widget.node.isTitleBold
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    if (images.length > 1)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: primaryInk.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '${images.length}',
-                          style: RochyTypography.metadata(
-                            primaryInk,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
+          return Padding(
+              padding: EdgeInsets.all(inset),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  if (!compact && widget.payload.title.isNotEmpty) ...<Widget>[
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: BentoAlignedText(
+                            widget.payload.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            node: widget.node,
+                            style: RochyTypography.resolveCardTitle(
+                              widget.node.fontStyle,
+                              primaryInk,
+                              fontSize: 15 * widget.node.titleScale,
+                              fontWeight: widget.node.isTitleBold
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-              ],
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: ColoredBox(
-                    color: background ?? Colors.transparent,
-                    child: Padding(
-                      padding: EdgeInsets.all(margin),
-                      child: images.isEmpty
-                          ? Container(
-                              color: primaryInk.withValues(alpha: 0.06),
-                              alignment: Alignment.center,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  Icon(
-                                    Icons.photo_library_outlined,
-                                    color: secondaryInk,
-                                    size: 24,
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    'Añade fotos',
-                                    style: RochyTypography.metadata(
-                                      secondaryInk,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ],
+                        if (images.length > 1)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: primaryInk.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '${images.length}',
+                              style: RochyTypography.metadata(
+                                primaryInk,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
                               ),
-                            )
-                          : isCarousel
-                              ? Stack(
-                                  fit: StackFit.expand,
-                                  children: <Widget>[
-                                    PageView.builder(
-                                      controller: _pageCtrl,
-                                      itemCount: images.length,
-                                      onPageChanged: (i) {
-                                        setState(() => _pageIndex = i);
-                                        widget.onPreviewPageChanged?.call(i);
-                                      },
-                                      itemBuilder: (context, idx) => tile(idx),
-                                    ),
-                                    if (widget.editTile != null &&
-                                        _pageIndex > 0)
-                                      Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: IconButton.filled(
-                                          tooltip:
-                                              'Foto anterior en la vista previa',
-                                          onPressed: () =>
-                                              _pageCtrl.previousPage(
-                                            duration: const Duration(
-                                                milliseconds: 180),
-                                            curve: Curves.easeOut,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: ColoredBox(
+                        color: payload.photoBackgroundHex == null
+                            ? Colors.transparent
+                            : background,
+                        child: Padding(
+                          padding: EdgeInsets.all(margin),
+                          child: images.isEmpty
+                              ? Container(
+                                  color: primaryInk.withValues(alpha: 0.06),
+                                  alignment: Alignment.center,
+                                  child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: <Widget>[
+                                          Icon(
+                                            Icons.photo_library_outlined,
+                                            color: secondaryInk,
+                                            size: 24,
                                           ),
-                                          icon: const Icon(Icons.chevron_left),
-                                        ),
-                                      ),
-                                    if (widget.editTile != null &&
-                                        _pageIndex < images.length - 1)
-                                      Align(
-                                        alignment: Alignment.centerRight,
-                                        child: IconButton.filled(
-                                          tooltip:
-                                              'Foto siguiente en la vista previa',
-                                          onPressed: () => _pageCtrl.nextPage(
-                                            duration: const Duration(
-                                                milliseconds: 180),
-                                            curve: Curves.easeOut,
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            'Añade fotos',
+                                            style: RochyTypography.metadata(
+                                              secondaryInk,
+                                              fontSize: 11,
+                                            ),
                                           ),
-                                          icon: const Icon(Icons.chevron_right),
-                                        ),
-                                      ),
-                                    if (images.length > 1)
-                                      Positioned(
-                                        left: 0,
-                                        right: 0,
-                                        bottom: 7,
-                                        child: FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            children: List<Widget>.generate(
-                                                images.length, (i) {
-                                              final active = i == _pageIndex;
-                                              return AnimatedContainer(
-                                                duration: const Duration(
-                                                    milliseconds: 200),
-                                                width: active ? 14 : 6,
-                                                height: 6,
-                                                margin:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 2.5),
-                                                decoration: BoxDecoration(
-                                                  color: active
-                                                      ? Colors.white
-                                                      : Colors.white.withValues(
-                                                          alpha: 0.45),
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          999),
-                                                ),
-                                              );
-                                            }),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
+                                        ],
+                                      )),
                                 )
-                              : _PhotoCollageGrid(
-                                  payload: payload,
-                                  wide: constraints.maxWidth > 220,
-                                  tile: tile,
-                                ),
+                              : isCarousel
+                                  ? Stack(
+                                      fit: StackFit.expand,
+                                      children: <Widget>[
+                                        PageView.builder(
+                                          controller: _pageCtrl,
+                                          physics: widget.editTile == null
+                                              ? null
+                                              : const NeverScrollableScrollPhysics(),
+                                          itemCount: images.length,
+                                          onPageChanged: (i) {
+                                            if (i == _pageIndex) return;
+                                            setState(() => _pageIndex = i);
+                                            widget.onPreviewPageChanged
+                                                ?.call(i);
+                                          },
+                                          itemBuilder: (context, idx) =>
+                                              tile(idx),
+                                        ),
+                                        if (widget.editTile != null &&
+                                            _pageIndex > 0)
+                                          Align(
+                                            alignment: Alignment.centerLeft,
+                                            child: IconButton.filled(
+                                              tooltip:
+                                                  'Foto anterior en la vista previa',
+                                              onPressed: () =>
+                                                  _pageCtrl.previousPage(
+                                                duration: const Duration(
+                                                    milliseconds: 180),
+                                                curve: Curves.easeOut,
+                                              ),
+                                              icon: const Icon(
+                                                  Icons.chevron_left),
+                                            ),
+                                          ),
+                                        if (widget.editTile != null &&
+                                            _pageIndex < images.length - 1)
+                                          Align(
+                                            alignment: Alignment.centerRight,
+                                            child: IconButton.filled(
+                                              tooltip:
+                                                  'Foto siguiente en la vista previa',
+                                              onPressed: () =>
+                                                  _pageCtrl.nextPage(
+                                                duration: const Duration(
+                                                    milliseconds: 180),
+                                                curve: Curves.easeOut,
+                                              ),
+                                              icon: const Icon(
+                                                  Icons.chevron_right),
+                                            ),
+                                          ),
+                                        if (images.length > 1)
+                                          Positioned(
+                                            left: 0,
+                                            right: 0,
+                                            bottom: 7,
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Row(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: List<Widget>.generate(
+                                                    images.length, (i) {
+                                                  final active =
+                                                      i == _pageIndex;
+                                                  return AnimatedContainer(
+                                                    duration: const Duration(
+                                                        milliseconds: 200),
+                                                    width: active ? 14 : 6,
+                                                    height: 6,
+                                                    margin: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 2.5),
+                                                    decoration: BoxDecoration(
+                                                      color: active
+                                                          ? Colors.white
+                                                          : Colors.white
+                                                              .withValues(
+                                                                  alpha: 0.45),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              999),
+                                                    ),
+                                                  );
+                                                }),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    )
+                                  : _PhotoCollageGrid(
+                                      payload: payload,
+                                      wide: widget.node.colSpan == 2,
+                                      defaultColumns:
+                                          PhotoStripPayload.automaticColumns(
+                                              colSpan: widget.node.colSpan,
+                                              rowSpan: widget.node.rowSpan),
+                                      tile: tile,
+                                    ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
-              if (!compact && widget.payload.caption.isNotEmpty) ...<Widget>[
-                const SizedBox(height: 6),
-                Text(
-                  widget.payload.caption,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: RochyTypography.metadata(secondaryInk, fontSize: 10.5),
-                ),
-              ],
-            ],
-          );
+                  if (!compact &&
+                      widget.payload.caption.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: 6),
+                    Text(
+                      widget.payload.caption,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: RochyTypography.metadata(secondaryInk,
+                          fontSize: 10.5),
+                    ),
+                  ],
+                ],
+              ));
         },
       ),
     );
@@ -292,42 +355,51 @@ class PhotoStripTile extends StatelessWidget {
   final Color? backgroundColor;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: ColoredBox(
-          color: backgroundColor ??
-              Theme.of(context).colorScheme.surfaceContainerHighest,
-          child: SizedBox.expand(
-            child: EditorialImage(
-              imageUrl: source,
-              fallbackScene: EditorialFallbackScene.cafeSunlit,
-              frame: frame,
+  Widget build(BuildContext context) => LayoutBuilder(
+      builder: (context, bounds) => ClipRRect(
+            borderRadius: BorderRadius.circular(
+                math.min(8, bounds.biggest.shortestSide * .16)),
+            child: ColoredBox(
+              color: backgroundColor ??
+                  Theme.of(context).colorScheme.surfaceContainerHighest,
+              child: SizedBox.expand(
+                child: EditorialImage(
+                  imageUrl: source,
+                  fallbackScene: EditorialFallbackScene.cafeSunlit,
+                  frame: frame,
+                ),
+              ),
             ),
-          ),
-        ),
-      );
+          ));
 }
 
 class _PhotoCollageGrid extends StatelessWidget {
   const _PhotoCollageGrid(
-      {required this.tile, required this.payload, required this.wide});
+      {required this.tile,
+      required this.payload,
+      required this.wide,
+      required this.defaultColumns});
   final Widget Function(int) tile;
   final PhotoStripPayload payload;
   final bool wide;
+  final int defaultColumns;
 
   @override
   Widget build(BuildContext context) {
     final count = payload.imageUrls.length;
-    Widget line(Axis direction, List<Widget> children) =>
+    Widget line(Axis direction, List<Widget> children, {List<int>? weights}) =>
         LayoutBuilder(builder: (context, bounds) {
           final extent =
               direction == Axis.vertical ? bounds.maxHeight : bounds.maxWidth;
           return Flex(
             direction: direction,
-            spacing: math.min(
-                payload.photoGap.toDouble(), extent / (children.length * 2)),
+            spacing: math.min(payload.photoGap.toDouble(),
+                extent / (children.length * (extent < 110 ? 5 : 3))),
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: children.map((child) => Expanded(child: child)).toList(),
+            children: [
+              for (var i = 0; i < children.length; i++)
+                Expanded(flex: weights?[i] ?? 1, child: children[i]),
+            ],
           );
         });
     Widget tiles(Axis direction, Iterable<int> indices) =>
@@ -343,21 +415,6 @@ class _PhotoCollageGrid extends StatelessWidget {
 
     final indices = List.generate(count, (i) => i);
     if (count == 1) return tile(0);
-    if (payload.layoutMode == 'collage' && payload.collageRows.isNotEmpty) {
-      final rows = <Widget>[];
-      var first = 0;
-      for (final size
-          in payload.resolveCollageRows(defaultColumns: wide ? 3 : 2)) {
-        rows.add(tiles(Axis.horizontal, indices.getRange(first, first + size)));
-        first += size;
-      }
-      return line(Axis.vertical, rows);
-    }
-    if (payload.layoutMode == 'collage' &&
-        payload.collageColumns >= 2 &&
-        payload.collageColumns <= 4) {
-      return grouped(Axis.vertical, indices, payload.collageColumns);
-    }
     switch (payload.layoutMode) {
       case 'rows':
         return count > 4
@@ -376,18 +433,19 @@ class _PhotoCollageGrid extends StatelessWidget {
           count > 4
               ? grouped(Axis.vertical, rest, wide ? 2 : 3)
               : tiles(cross, rest),
+        ], weights: const [
+          3,
+          2
         ]);
     }
-    if (count == 2) {
-      return tiles(wide ? Axis.horizontal : Axis.vertical, indices);
+    final rows = <Widget>[];
+    var first = 0;
+    for (final size
+        in payload.resolveCollageRows(defaultColumns: defaultColumns)) {
+      rows.add(tiles(Axis.horizontal, indices.getRange(first, first + size)));
+      first += size;
     }
-    if (count == 3) {
-      return line(Axis.horizontal, [
-        tile(0),
-        tiles(Axis.vertical, [1, 2])
-      ]);
-    }
-    return grouped(Axis.vertical, indices, wide && count > 4 ? 3 : 2);
+    return line(Axis.vertical, rows);
   }
 }
 
@@ -461,6 +519,7 @@ class _PhotoStripModalState extends State<_PhotoStripModal> {
                       top: 12,
                       right: 12,
                       child: IconButton.filled(
+                        tooltip: 'Cerrar visor',
                         style: IconButton.styleFrom(
                           backgroundColor: Colors.black.withValues(alpha: 0.5),
                           foregroundColor: const Color(0xFFFAF7F2),

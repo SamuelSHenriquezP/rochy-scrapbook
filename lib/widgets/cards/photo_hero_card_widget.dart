@@ -53,7 +53,7 @@ class _PhotoHeroCardWidgetState extends ConsumerState<PhotoHeroCardWidget> {
 
   @override
   Widget build(BuildContext context) {
-    final titleInk = Color(widget.node.customTextColorHex ?? 0xFFFAF7F2);
+    final titleInk = widget.theme.resolveMediaOverlayInk(widget.node);
     final scrim = titleInk.computeLuminance() < .22
         ? const Color(0xFFFAF7F2)
         : const Color(0xFF1A110C);
@@ -128,21 +128,19 @@ class _PhotoHeroCardWidgetState extends ConsumerState<PhotoHeroCardWidget> {
                                     vertical: 4,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFFAF7F2)
-                                        .withValues(alpha: 0.22),
+                                    color: titleInk.withValues(alpha: 0.14),
                                     borderRadius: BorderRadius.circular(999),
                                     border: Border.all(
-                                      color:
-                                          Colors.white.withValues(alpha: 0.30),
+                                      color: titleInk.withValues(alpha: 0.30),
                                     ),
                                   ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: <Widget>[
-                                      const Icon(
+                                      Icon(
                                         Icons.location_on_rounded,
                                         size: 11,
-                                        color: Color(0xFFFAF7F2),
+                                        color: titleInk,
                                       ),
                                       const SizedBox(width: 4),
                                       Flexible(
@@ -152,7 +150,7 @@ class _PhotoHeroCardWidgetState extends ConsumerState<PhotoHeroCardWidget> {
                                           softWrap: true,
                                           overflow: TextOverflow.ellipsis,
                                           style: RochyTypography.metadata(
-                                            const Color(0xFFFAF7F2),
+                                            titleInk,
                                             fontSize: 10.5,
                                             fontWeight: FontWeight.w600,
                                           ),
