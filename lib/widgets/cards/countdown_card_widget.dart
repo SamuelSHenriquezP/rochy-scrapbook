@@ -41,16 +41,16 @@ class CountdownCardWidget extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final target = DateTime(
-      payload.targetDate.year,
-      payload.targetDate.month,
-      payload.targetDate.day,
-    );
+    final occurrence = payload.countMode == 'until'
+        ? payload.nextOccurrence(now)
+        : payload.targetDate;
+    final target =
+        DateTime.utc(occurrence.year, occurrence.month, occurrence.day);
+    final calendarToday = DateTime.utc(now.year, now.month, now.day);
 
     final diffDays = payload.countMode == 'until'
-        ? target.difference(today).inDays.clamp(0, 99999)
-        : today.difference(target).inDays.abs();
+        ? target.difference(calendarToday).inDays.clamp(0, 99999)
+        : calendarToday.difference(target).inDays.abs();
 
     final dateFormatted =
         '${target.day} ${_months[(target.month - 1).clamp(0, 11)]} ${target.year}';
@@ -66,8 +66,8 @@ class CountdownCardWidget extends ConsumerWidget {
       relationHighlight: relationHighlight,
       showPaperGrain: showPaperGrain,
       padding: const EdgeInsets.all(15),
-      onTap: () =>
-          _openCountdownDialog(context, diffDays, dateFormatted, target, today),
+      onTap: () => _openCountdownDialog(
+          context, diffDays, dateFormatted, target, calendarToday),
       onLongPress: () =>
           ref.read(bentoCanvasProvider.notifier).toggleNodeFocus(node.id),
       child: LayoutBuilder(

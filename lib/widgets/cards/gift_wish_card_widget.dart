@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/bento_node.dart';
 import '../../providers/bento_canvas_provider.dart';
 import '../../theme/rochy_theme.dart';
+import '../editorial_image.dart';
 import 'bento_card_shell.dart';
 
 /// Módulo táctil para ideas de regalo, flores o planes soñados juntos.
@@ -87,6 +88,22 @@ class GiftWishCardWidget extends ConsumerWidget {
                     padding: const EdgeInsets.symmetric(vertical: 3),
                     child: Row(
                       children: <Widget>[
+                        if (item.imageUrl.trim().isNotEmpty) ...<Widget>[
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: SizedBox(
+                              width: 34,
+                              height: 34,
+                              child: EditorialImage(
+                                imageUrl: item.imageUrl,
+                                fit: BoxFit.cover,
+                                fallbackScene:
+                                    EditorialFallbackScene.handsSunday,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                         Icon(
                           item.isHighlighted
                               ? Icons.check_circle_rounded

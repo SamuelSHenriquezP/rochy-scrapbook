@@ -272,6 +272,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<PhotoStripCardWidget>(preview).payload.captionAt(3),
         'Primera');
+    final width = find.byKey(const ValueKey('strip_photo_width'));
+    tester.widget<Slider>(width).onChanged!(4);
+    await tester.pumpAndSettle();
+    expect(
+        tester.getSize(fourth).width,
+        greaterThan(tester
+            .getSize(find.byKey(const ValueKey('strip_preview_photo_2')))
+            .width));
     final slider = find.byKey(const ValueKey('strip_preview_zoom'));
     tester.widget<Slider>(slider).onChanged!(1.9);
     await tester.pumpAndSettle();
@@ -350,6 +358,7 @@ void main() {
     final restored = PhotoStripPayload.fromJson(saved.toJson());
     expect(restored.imageUrls, hasLength(8));
     expect(restored.collageRows, [1, 3]);
+    expect(restored.widthAt(3), 4);
     expect(restored.captionAt(3), 'Primera');
     expect(restored.frameAt(3).zoom, 1.9);
     expect(restored.frameAt(3).x, greaterThan(0));

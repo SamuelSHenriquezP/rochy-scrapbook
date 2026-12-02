@@ -77,11 +77,12 @@ class PlanTicketCardWidget extends ConsumerWidget {
                           fontSize: 18.5,
                         ),
                       ),
-                      if (payload.whenLabel.isNotEmpty ||
+                      if (payload.displayWhen.isNotEmpty ||
                           payload.placeLabel.isNotEmpty)
                         Text(
                           <String>[
-                            if (payload.whenLabel.isNotEmpty) payload.whenLabel,
+                            if (payload.displayWhen.isNotEmpty)
+                              payload.displayWhen,
                             if (payload.placeLabel.isNotEmpty)
                               payload.placeLabel,
                           ].join(' · '),
@@ -214,11 +215,12 @@ class PlanTicketCardWidget extends ConsumerWidget {
                               redeemed ? TextDecoration.lineThrough : null,
                         ),
                       ),
-                      if (payload.whenLabel.isNotEmpty ||
+                      if (payload.displayWhen.isNotEmpty ||
                           payload.placeLabel.isNotEmpty)
                         Text(
                           <String>[
-                            if (payload.whenLabel.isNotEmpty) payload.whenLabel,
+                            if (payload.displayWhen.isNotEmpty)
+                              payload.displayWhen,
                             if (payload.placeLabel.isNotEmpty)
                               payload.placeLabel,
                           ].join(' · '),
@@ -312,7 +314,8 @@ class PlanTicketCardWidget extends ConsumerWidget {
                 ),
               ],
               const Spacer(),
-              if (payload.whenLabel.isNotEmpty || payload.placeLabel.isNotEmpty)
+              if (payload.displayWhen.isNotEmpty ||
+                  payload.placeLabel.isNotEmpty)
                 Row(
                   children: <Widget>[
                     if (payload.placeLabel.isNotEmpty) ...<Widget>[
@@ -327,7 +330,8 @@ class PlanTicketCardWidget extends ConsumerWidget {
                       child: Text(
                         <String>[
                           if (payload.placeLabel.isNotEmpty) payload.placeLabel,
-                          if (payload.whenLabel.isNotEmpty) payload.whenLabel,
+                          if (payload.displayWhen.isNotEmpty)
+                            payload.displayWhen,
                         ].join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

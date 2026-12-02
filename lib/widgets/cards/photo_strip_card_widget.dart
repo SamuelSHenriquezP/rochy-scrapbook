@@ -1,7 +1,10 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/bento_node.dart';
 import '../../providers/bento_canvas_provider.dart';
@@ -40,6 +43,91 @@ class PhotoStripCardWidget extends ConsumerStatefulWidget {
 class _PhotoStripCardWidgetState extends ConsumerState<PhotoStripCardWidget> {
   late final PageController _pageCtrl;
   late int _pageIndex;
+  final _exportKey = GlobalKey();
+  bool _exporting = false;
+
+  Future<void> _exportCollage() async {
+    if (_exporting) return;
+    final boundary =
+        _exportKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+    if (boundary == null || !boundary.hasSize || boundary.size.isEmpty) return;
+    _exporting = true;
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !boundary.attached) return;
+      final snapshot = await boundary.toImage(
+          pixelRatio: math.min(3, 2200 / boundary.size.longestSide));
+      ui.Image? annotated;
+      try {
+        annotated = await _withPhotoCaptions(snapshot);
+        final image = annotated ?? snapshot;
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (!mounted || bytes == null) return;
+        await FilePicker.saveFile(
+          fileName: 'collage-us.png',
+          mimeType: 'image/png',
+          bytes: bytes.buffer
+              .asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+          dialogTitle: 'Guardar collage',
+        );
+      } finally {
+        annotated?.dispose();
+        snapshot.dispose();
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(content: Text('No se pudo exportar el collage.')));
+      }
+    } finally {
+      _exporting = false;
+    }
+  }
+
+  Future<ui.Image?> _withPhotoCaptions(ui.Image collage) async {
+    final payload = widget.payload.withAvailablePhotos;
+    final width = collage.width.toDouble();
+    final fontSize = (width * .036).clamp(10.0, 29.0);
+    final inset = fontSize * .85;
+    final labels = <TextPainter>[];
+    for (var i = 0; i < payload.imageUrls.length; i++) {
+      final caption = payload.captionAt(i).trim();
+      if (caption.isEmpty) continue;
+      if (width <= inset * 2) return null;
+      labels.add(TextPainter(
+        text: TextSpan(
+          text: 'Foto ${i + 1} · $caption',
+          style: TextStyle(
+            color: widget.theme.resolveNodePrimaryInk(widget.node),
+            fontSize: fontSize,
+          ),
+        ),
+        maxLines: 3,
+        ellipsis: '…',
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: width - 2 * inset));
+    }
+    if (labels.isEmpty) return null;
+    final height = labels.fold<double>(
+        collage.height + inset, (sum, label) => sum + label.height + inset);
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)
+      ..drawColor(
+          widget.theme.resolveNodeBackground(widget.node), BlendMode.src)
+      ..drawImage(collage, Offset.zero, Paint());
+    var top = collage.height + inset;
+    for (final label in labels) {
+      label.paint(canvas, Offset(inset, top));
+      top += label.height + inset;
+      label.dispose();
+    }
+    final picture = recorder.endRecording();
+    try {
+      return await picture.toImage(collage.width, height.ceil());
+    } finally {
+      picture.dispose();
+    }
+  }
 
   int _boundedPage(int index) => index.clamp(
       0, math.max(0, widget.payload.withAvailablePhotos.imageUrls.length - 1));
@@ -86,6 +174,7 @@ class _PhotoStripCardWidgetState extends ConsumerState<PhotoStripCardWidget> {
         payload: payload,
         images: payload.imageUrls,
         initialIndex: index.clamp(0, payload.imageUrls.length - 1),
+        onExport: payload.layoutMode == 'carousel' ? null : _exportCollage,
       ),
     );
   }
@@ -113,234 +202,245 @@ class _PhotoStripCardWidgetState extends ConsumerState<PhotoStripCardWidget> {
       );
     }
 
-    return BentoCardShell(
-      theme: widget.theme,
-      node: widget.node,
-      backgroundColor: bgColor,
-      relationHighlight: widget.relationHighlight,
-      showPaperGrain: widget.showPaperGrain,
-      onTap: images.isEmpty || widget.editTile != null
-          ? null
-          : () => _openGalleryModal(payload, _pageIndex),
-      onLongPress: widget.editTile != null
-          ? null
-          : () => ref
-              .read(bentoCanvasProvider.notifier)
-              .toggleNodeFocus(widget.node.id),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final textHeight = MediaQuery.textScalerOf(context).scale(42);
-          final compact =
-              constraints.maxHeight < math.max(120, 50 + textHeight);
-          final isCarousel = widget.payload.layoutMode == 'carousel';
-          final inset = compact ? 5.0 : 11.0;
-          final margin = math.min(
-              payload.photoMargin.toDouble(),
-              math.max(0.0, constraints.biggest.shortestSide - inset * 2) *
-                  (compact ? .065 : .12));
+    return RepaintBoundary(
+        key: _exportKey,
+        child: BentoCardShell(
+          theme: widget.theme,
+          node: widget.node,
+          backgroundColor: bgColor,
+          relationHighlight: widget.relationHighlight,
+          showPaperGrain: widget.showPaperGrain,
+          onTap: images.isEmpty || widget.editTile != null
+              ? null
+              : () => _openGalleryModal(payload, _pageIndex),
+          onLongPress: widget.editTile != null
+              ? null
+              : () => ref
+                  .read(bentoCanvasProvider.notifier)
+                  .toggleNodeFocus(widget.node.id),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final textHeight = MediaQuery.textScalerOf(context).scale(42);
+              final compact =
+                  constraints.maxHeight < math.max(120, 50 + textHeight);
+              final isCarousel = widget.payload.layoutMode == 'carousel';
+              final inset = compact ? 5.0 : 11.0;
+              final margin = math.min(
+                  payload.photoMargin.toDouble(),
+                  math.max(0.0, constraints.biggest.shortestSide - inset * 2) *
+                      (compact ? .065 : .12));
 
-          return Padding(
-              padding: EdgeInsets.all(inset),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  if (!compact && widget.payload.title.isNotEmpty) ...<Widget>[
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: BentoAlignedText(
-                            widget.payload.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            node: widget.node,
-                            style: RochyTypography.resolveCardTitle(
-                              widget.node.fontStyle,
-                              primaryInk,
-                              fontSize: 15 * widget.node.titleScale,
-                              fontWeight: widget.node.isTitleBold
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        if (images.length > 1)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: primaryInk.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              '${images.length}',
-                              style: RochyTypography.metadata(
-                                primaryInk,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
+              return Padding(
+                  padding: EdgeInsets.all(inset),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      if (!compact &&
+                          widget.payload.title.isNotEmpty) ...<Widget>[
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: BentoAlignedText(
+                                widget.payload.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                node: widget.node,
+                                style: RochyTypography.resolveCardTitle(
+                                  widget.node.fontStyle,
+                                  primaryInk,
+                                  fontSize: 15 * widget.node.titleScale,
+                                  fontWeight: widget.node.isTitleBold
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
                               ),
                             ),
-                          ),
+                            if (images.length > 1)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: primaryInk.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '${images.length}',
+                                  style: RochyTypography.metadata(
+                                    primaryInk,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
                       ],
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
-                      child: ColoredBox(
-                        color: payload.photoBackgroundHex == null
-                            ? Colors.transparent
-                            : background,
-                        child: Padding(
-                          padding: EdgeInsets.all(margin),
-                          child: images.isEmpty
-                              ? Container(
-                                  color: primaryInk.withValues(alpha: 0.06),
-                                  alignment: Alignment.center,
-                                  child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: <Widget>[
-                                          Icon(
-                                            Icons.photo_library_outlined,
-                                            color: secondaryInk,
-                                            size: 24,
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            'Añade fotos',
-                                            style: RochyTypography.metadata(
-                                              secondaryInk,
-                                              fontSize: 11,
-                                            ),
-                                          ),
-                                        ],
-                                      )),
-                                )
-                              : isCarousel
-                                  ? Stack(
-                                      fit: StackFit.expand,
-                                      children: <Widget>[
-                                        PageView.builder(
-                                          controller: _pageCtrl,
-                                          physics: widget.editTile == null
-                                              ? null
-                                              : const NeverScrollableScrollPhysics(),
-                                          itemCount: images.length,
-                                          onPageChanged: (i) {
-                                            if (i == _pageIndex) return;
-                                            setState(() => _pageIndex = i);
-                                            widget.onPreviewPageChanged
-                                                ?.call(i);
-                                          },
-                                          itemBuilder: (context, idx) =>
-                                              tile(idx),
-                                        ),
-                                        if (widget.editTile != null &&
-                                            _pageIndex > 0)
-                                          Align(
-                                            alignment: Alignment.centerLeft,
-                                            child: IconButton.filled(
-                                              tooltip:
-                                                  'Foto anterior en la vista previa',
-                                              onPressed: () =>
-                                                  _pageCtrl.previousPage(
-                                                duration: const Duration(
-                                                    milliseconds: 180),
-                                                curve: Curves.easeOut,
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: ColoredBox(
+                            color: payload.photoBackgroundHex == null
+                                ? Colors.transparent
+                                : background,
+                            child: Padding(
+                              padding: EdgeInsets.all(margin),
+                              child: images.isEmpty
+                                  ? Container(
+                                      color: primaryInk.withValues(alpha: 0.06),
+                                      alignment: Alignment.center,
+                                      child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: <Widget>[
+                                              Icon(
+                                                Icons.photo_library_outlined,
+                                                color: secondaryInk,
+                                                size: 24,
                                               ),
-                                              icon: const Icon(
-                                                  Icons.chevron_left),
-                                            ),
-                                          ),
-                                        if (widget.editTile != null &&
-                                            _pageIndex < images.length - 1)
-                                          Align(
-                                            alignment: Alignment.centerRight,
-                                            child: IconButton.filled(
-                                              tooltip:
-                                                  'Foto siguiente en la vista previa',
-                                              onPressed: () =>
-                                                  _pageCtrl.nextPage(
-                                                duration: const Duration(
-                                                    milliseconds: 180),
-                                                curve: Curves.easeOut,
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                'Añade fotos',
+                                                style: RochyTypography.metadata(
+                                                  secondaryInk,
+                                                  fontSize: 11,
+                                                ),
                                               ),
-                                              icon: const Icon(
-                                                  Icons.chevron_right),
-                                            ),
-                                          ),
-                                        if (images.length > 1)
-                                          Positioned(
-                                            left: 0,
-                                            right: 0,
-                                            bottom: 7,
-                                            child: FittedBox(
-                                              fit: BoxFit.scaleDown,
-                                              child: Row(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                children: List<Widget>.generate(
-                                                    images.length, (i) {
-                                                  final active =
-                                                      i == _pageIndex;
-                                                  return AnimatedContainer(
-                                                    duration: const Duration(
-                                                        milliseconds: 200),
-                                                    width: active ? 14 : 6,
-                                                    height: 6,
-                                                    margin: const EdgeInsets
-                                                        .symmetric(
-                                                        horizontal: 2.5),
-                                                    decoration: BoxDecoration(
-                                                      color: active
-                                                          ? Colors.white
-                                                          : Colors.white
-                                                              .withValues(
-                                                                  alpha: 0.45),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              999),
-                                                    ),
-                                                  );
-                                                }),
-                                              ),
-                                            ),
-                                          ),
-                                      ],
+                                            ],
+                                          )),
                                     )
-                                  : _PhotoCollageGrid(
-                                      payload: payload,
-                                      wide: widget.node.colSpan == 2,
-                                      defaultColumns:
-                                          PhotoStripPayload.automaticColumns(
-                                              colSpan: widget.node.colSpan,
-                                              rowSpan: widget.node.rowSpan),
-                                      tile: tile,
-                                    ),
+                                  : isCarousel
+                                      ? Stack(
+                                          fit: StackFit.expand,
+                                          children: <Widget>[
+                                            PageView.builder(
+                                              controller: _pageCtrl,
+                                              physics: widget.editTile == null
+                                                  ? null
+                                                  : const NeverScrollableScrollPhysics(),
+                                              itemCount: images.length,
+                                              onPageChanged: (i) {
+                                                if (i == _pageIndex) return;
+                                                setState(() => _pageIndex = i);
+                                                widget.onPreviewPageChanged
+                                                    ?.call(i);
+                                              },
+                                              itemBuilder: (context, idx) =>
+                                                  tile(idx),
+                                            ),
+                                            if (widget.editTile != null &&
+                                                _pageIndex > 0)
+                                              Align(
+                                                alignment: Alignment.centerLeft,
+                                                child: IconButton.filled(
+                                                  tooltip:
+                                                      'Foto anterior en la vista previa',
+                                                  onPressed: () =>
+                                                      _pageCtrl.previousPage(
+                                                    duration: const Duration(
+                                                        milliseconds: 180),
+                                                    curve: Curves.easeOut,
+                                                  ),
+                                                  icon: const Icon(
+                                                      Icons.chevron_left),
+                                                ),
+                                              ),
+                                            if (widget.editTile != null &&
+                                                _pageIndex < images.length - 1)
+                                              Align(
+                                                alignment:
+                                                    Alignment.centerRight,
+                                                child: IconButton.filled(
+                                                  tooltip:
+                                                      'Foto siguiente en la vista previa',
+                                                  onPressed: () =>
+                                                      _pageCtrl.nextPage(
+                                                    duration: const Duration(
+                                                        milliseconds: 180),
+                                                    curve: Curves.easeOut,
+                                                  ),
+                                                  icon: const Icon(
+                                                      Icons.chevron_right),
+                                                ),
+                                              ),
+                                            if (images.length > 1)
+                                              Positioned(
+                                                left: 0,
+                                                right: 0,
+                                                bottom: 7,
+                                                child: FittedBox(
+                                                  fit: BoxFit.scaleDown,
+                                                  child: Row(
+                                                    mainAxisAlignment:
+                                                        MainAxisAlignment
+                                                            .center,
+                                                    children:
+                                                        List<Widget>.generate(
+                                                            images.length, (i) {
+                                                      final active =
+                                                          i == _pageIndex;
+                                                      return AnimatedContainer(
+                                                        duration:
+                                                            const Duration(
+                                                                milliseconds:
+                                                                    200),
+                                                        width: active ? 14 : 6,
+                                                        height: 6,
+                                                        margin: const EdgeInsets
+                                                            .symmetric(
+                                                            horizontal: 2.5),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: active
+                                                              ? Colors.white
+                                                              : Colors.white
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.45),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(
+                                                                      999),
+                                                        ),
+                                                      );
+                                                    }),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        )
+                                      : _PhotoCollageGrid(
+                                          payload: payload,
+                                          wide: widget.node.colSpan == 2,
+                                          defaultColumns: PhotoStripPayload
+                                              .automaticColumns(
+                                                  colSpan: widget.node.colSpan,
+                                                  rowSpan: widget.node.rowSpan),
+                                          tile: tile,
+                                        ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                  if (!compact &&
-                      widget.payload.caption.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: 6),
-                    Text(
-                      widget.payload.caption,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: RochyTypography.metadata(secondaryInk,
-                          fontSize: 10.5),
-                    ),
-                  ],
-                ],
-              ));
-        },
-      ),
-    );
+                      if (!compact &&
+                          widget.payload.caption.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 6),
+                        Text(
+                          widget.payload.caption,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: RochyTypography.metadata(secondaryInk,
+                              fontSize: 10.5),
+                        ),
+                      ],
+                    ],
+                  ));
+            },
+          ),
+        ));
   }
 }
 
@@ -442,7 +542,9 @@ class _PhotoCollageGrid extends StatelessWidget {
     var first = 0;
     for (final size
         in payload.resolveCollageRows(defaultColumns: defaultColumns)) {
-      rows.add(tiles(Axis.horizontal, indices.getRange(first, first + size)));
+      final row = indices.getRange(first, first + size).toList();
+      rows.add(line(Axis.horizontal, row.map(tile).toList(),
+          weights: row.map(payload.widthAt).toList()));
       first += size;
     }
     return line(Axis.vertical, rows);
@@ -454,11 +556,13 @@ class _PhotoStripModal extends StatefulWidget {
     required this.payload,
     required this.images,
     required this.initialIndex,
+    this.onExport,
   });
 
   final PhotoStripPayload payload;
   final List<String> images;
   final int initialIndex;
+  final VoidCallback? onExport;
 
   @override
   State<_PhotoStripModal> createState() => _PhotoStripModalState();
@@ -595,6 +699,12 @@ class _PhotoStripModalState extends State<_PhotoStripModal> {
                         fontSize: 18,
                       ),
                     ),
+                    if (widget.onExport != null)
+                      TextButton.icon(
+                        onPressed: widget.onExport,
+                        icon: const Icon(Icons.ios_share_rounded, size: 17),
+                        label: const Text('Exportar collage'),
+                      ),
                     if (widget.payload.caption.isNotEmpty) ...<Widget>[
                       const SizedBox(height: 4),
                       Text(

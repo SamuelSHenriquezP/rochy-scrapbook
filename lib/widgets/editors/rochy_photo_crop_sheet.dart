@@ -17,6 +17,7 @@ Future<String?> showRochyPhotoCropSheet(
   required String sourcePath,
   required RochyThemeData theme,
   bool startSquare = false,
+  ValueChanged<List<double>>? onSaveColor,
 }) async {
   var editablePath = sourcePath;
   if (RochyProtectedMedia.isProtected(sourcePath)) {
@@ -50,6 +51,7 @@ Future<String?> showRochyPhotoCropSheet(
           originalPath: sourcePath,
           theme: theme,
           startSquare: startSquare,
+          onSaveColor: onSaveColor,
         )),
   );
 }
@@ -88,12 +90,14 @@ class _RochyPhotoCropBody extends ConsumerStatefulWidget {
     required this.originalPath,
     required this.theme,
     this.startSquare = false,
+    this.onSaveColor,
   });
 
   final String sourcePath;
   final String originalPath;
   final RochyThemeData theme;
   final bool startSquare;
+  final ValueChanged<List<double>>? onSaveColor;
 
   @override
   ConsumerState<_RochyPhotoCropBody> createState() =>
@@ -108,6 +112,8 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
   _Adjustment _adjustment = _Adjustment.light;
   final _adjustments = <_Adjustment, double>{};
   double _intensity = 1;
+  double _straighten = 0;
+  double get _straightenRadians => _straighten * math.pi / 180;
   bool _mirror = false;
   bool _compare = false;
   int _rotationQuarterTurns = 0;
@@ -307,14 +313,19 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
     HapticFeedback.lightImpact();
     setState(() => _saving = true);
     try {
+      final matrix = _colorMatrix;
       final res = await ref.read(mediaAndAuthServiceProvider).saveEditedPhoto(
             photo,
             crop: _cropRect,
             quarterTurns: _rotationQuarterTurns,
             mirror: _mirror,
-            colorMatrix: _colorMatrix,
+            straightenRadians: _straightenRadians,
+            colorMatrix: matrix,
           );
       if (!mounted) return;
+      if (!listEquals(matrix, PhotoFilter.original.matrix())) {
+        widget.onSaveColor?.call(matrix);
+      }
       Navigator.of(context).pop(res.path);
     } catch (_) {
       if (!mounted) return;
@@ -411,16 +422,25 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
                                     borderRadius: BorderRadius.circular(12),
                                     child: Transform.flip(
                                       flipX: _mirror,
-                                      child: RotatedBox(
-                                        quarterTurns: _rotationQuarterTurns,
-                                        child: ColorFiltered(
-                                          colorFilter: ColorFilter.matrix(
-                                              _compare
-                                                  ? PhotoFilter.original
-                                                      .matrix()
-                                                  : _colorMatrix),
-                                          child: RawImage(
-                                              image: _photo, fit: BoxFit.fill),
+                                      child: Transform.rotate(
+                                        angle: _straightenRadians,
+                                        child: Transform.scale(
+                                          scale: photoStraightenScale(
+                                              _straightenRadians,
+                                              _effectiveAspectRatio),
+                                          child: RotatedBox(
+                                            quarterTurns: _rotationQuarterTurns,
+                                            child: ColorFiltered(
+                                              colorFilter: ColorFilter.matrix(
+                                                  _compare
+                                                      ? PhotoFilter.original
+                                                          .matrix()
+                                                      : _colorMatrix),
+                                              child: RawImage(
+                                                  image: _photo,
+                                                  fit: BoxFit.fill),
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -563,6 +583,7 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
               onPressed: () {
                 _mirror = false;
                 _rotationQuarterTurns = 0;
+                _straighten = 0;
                 _cropRect = const Rect.fromLTWH(0, 0, 1, 1);
                 _applyPreset(widget.startSquare
                     ? _CropAspectPreset.square
@@ -579,6 +600,21 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
                 onSelected: (_) => _applyPreset(preset),
               ),
           ]),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(children: [
+              Text('Enderezar ${_straighten.round()}°'),
+              Expanded(
+                child: Slider(
+                  value: _straighten,
+                  min: -15,
+                  max: 15,
+                  divisions: 30,
+                  onChanged: (value) => setState(() => _straighten = value),
+                ),
+              ),
+            ]),
+          ),
         ] else ...[
           if (_tool == _PhotoTool.filters) ...[
             _toolStrip([

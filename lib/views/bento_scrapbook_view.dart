@@ -16,6 +16,7 @@ import '../widgets/editors/rochy_photo_crop_sheet.dart';
 import '../widgets/rochy_real_map_tab.dart';
 import '../widgets/editorial_image.dart';
 import '../widgets/staggered_bento_grid.dart';
+import 'notebook_calendar_view.dart';
 
 /// Pantalla principal de "US".
 ///
@@ -64,6 +65,7 @@ class BentoScrapbookView extends ConsumerWidget {
                   _MomentsGraphTab(),
                   RochyRealMapTab(),
                   _SettingsThemesTab(),
+                  NotebookCalendarView(),
                 ],
               ),
             ),
@@ -1643,6 +1645,11 @@ class _MinimalBottomNavBar extends StatelessWidget {
       activeIcon: Icons.settings_rounded,
       label: 'Settings',
     ),
+    (
+      icon: Icons.calendar_month_outlined,
+      activeIcon: Icons.calendar_month_rounded,
+      label: 'Calendario',
+    ),
   ];
 
   @override
@@ -1693,6 +1700,8 @@ class _MinimalBottomNavBar extends StatelessWidget {
                       const SizedBox(height: 3),
                       Text(
                         item.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: RochyTypography.metadata(
                           color,
                           fontSize: 11,

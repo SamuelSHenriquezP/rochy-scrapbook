@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/bento_node.dart';
 import '../../providers/bento_canvas_provider.dart';
 import '../../theme/rochy_theme.dart';
+import '../editorial_image.dart';
 import '../waveform_painter.dart';
 import 'bento_card_shell.dart';
 
@@ -198,7 +199,11 @@ class _FrontDetailFace extends StatelessWidget {
         if (isStrip) {
           return Row(
             children: <Widget>[
-              _LatteArtBadge(inkColor: primaryInk, iconKey: payload.iconKey),
+              _LatteArtBadge(
+                inkColor: primaryInk,
+                iconKey: payload.iconKey,
+                imageUrl: payload.imageUrl,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -263,6 +268,7 @@ class _FrontDetailFace extends StatelessWidget {
                     child: _LatteArtBadge(
                       inkColor: primaryInk,
                       iconKey: payload.iconKey,
+                      imageUrl: payload.imageUrl,
                     ),
                   ),
                   SizedBox(height: isTallVertical ? 14 : 8),
@@ -325,10 +331,12 @@ class _LatteArtBadge extends StatelessWidget {
   const _LatteArtBadge({
     required this.inkColor,
     required this.iconKey,
+    this.imageUrl = '',
   });
 
   final Color inkColor;
   final String iconKey;
+  final String imageUrl;
 
   IconData _resolveIcon() => switch (iconKey) {
         'flower' => Icons.local_florist_rounded,
@@ -354,25 +362,33 @@ class _LatteArtBadge extends StatelessWidget {
           width: 1,
         ),
       ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: <Widget>[
-          Icon(
-            _resolveIcon(),
-            color: inkColor.withValues(alpha: 0.92),
-            size: 22,
-          ),
-          if (iconKey == 'coffee')
-            Positioned(
-              top: 9,
-              child: Icon(
-                Icons.favorite_rounded,
-                size: 7.5,
-                color: const Color(0xFFD98B66).withValues(alpha: 0.95),
+      child: imageUrl.trim().isNotEmpty
+          ? ClipOval(
+              child: EditorialImage(
+                imageUrl: imageUrl,
+                fit: BoxFit.cover,
+                fallbackScene: EditorialFallbackScene.cafeSunlit,
               ),
+            )
+          : Stack(
+              alignment: Alignment.center,
+              children: <Widget>[
+                Icon(
+                  _resolveIcon(),
+                  color: inkColor.withValues(alpha: 0.92),
+                  size: 22,
+                ),
+                if (iconKey == 'coffee')
+                  Positioned(
+                    top: 9,
+                    child: Icon(
+                      Icons.favorite_rounded,
+                      size: 7.5,
+                      color: const Color(0xFFD98B66).withValues(alpha: 0.95),
+                    ),
+                  ),
+              ],
             ),
-        ],
-      ),
     );
   }
 }

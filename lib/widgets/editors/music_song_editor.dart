@@ -16,6 +16,7 @@ Future<RochyAudioTrack?> showMusicSongEditor(
   var source = song?.source ?? '';
   var duration = song?.durationSeconds ?? 0;
   var attaching = false;
+  var special = song?.isSpecial ?? false;
   return showDialog<RochyAudioTrack>(
     context: context,
     builder: (context) => StatefulBuilder(
@@ -71,6 +72,12 @@ Future<RochyAudioTrack?> showMusicSongEditor(
                   decoration:
                       const InputDecoration(labelText: 'Nota (opcional)'),
                   onChanged: (value) => note = value.trim(),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Canción especial'),
+                  value: special,
+                  onChanged: (value) => update(() => special = value),
                 ),
                 const SizedBox(height: 12),
                 Wrap(
@@ -135,6 +142,7 @@ Future<RochyAudioTrack?> showMusicSongEditor(
                       note: note,
                       source: source,
                       durationSeconds: duration,
+                      isSpecial: special,
                     ));
                   },
             child: const Text('Aplicar'),

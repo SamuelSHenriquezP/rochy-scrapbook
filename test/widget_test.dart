@@ -39,6 +39,7 @@ void main() {
     final checklist =
         samples.firstWhere((n) => n.type == BentoNodeType.checkList);
     final pin = samples.firstWhere((n) => n.type == BentoNodeType.locationPin);
+    final date = samples.firstWhere((n) => n.type == BentoNodeType.countdown);
     await repo.persistToDisk(
         notebooks: [
           RochyNotebook(entity: entity, nodes: [
@@ -51,6 +52,10 @@ void main() {
             pin.copyWith(
                 payload: (pin.payload as LocationPinPayload)
                     .copyWith(latitude: 10.4236, longitude: -75.5512)),
+            date.copyWith(
+                payload: (date.payload as CountdownPayload).copyWith(
+                    title: 'Nuestra fecha especial',
+                    targetDate: DateTime.now())),
           ])
         ],
         activeNotebookId: entity.id,
@@ -96,6 +101,19 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Cuaderno & Estilo'), findsOneWidget);
+    await tester.tap(find.text('Calendario'));
+    await tester.pumpAndSettle();
+    final event = find.widgetWithText(ListTile, 'Nuestra fecha especial');
+    await tester.ensureVisible(event);
+    await tester.tap(event);
+    await tester.pumpAndSettle();
+    expect(
+        find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('Nuestra fecha especial')),
+        findsOneWidget);
+    Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+    await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
   });

@@ -1,3 +1,10 @@
+import 'dart:math' as math;
+
+double photoStraightenScale(double radians, double aspectRatio) {
+  final diagonal = math.max(aspectRatio, 1 / aspectRatio);
+  return math.cos(radians).abs() + math.sin(radians).abs() * diagonal;
+}
+
 enum PhotoFilter {
   original('Original', 1, 1, 0, 0),
   warm('Cálido', 1.12, 1.03, 0, .55),

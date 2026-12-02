@@ -154,6 +154,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Subir'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Opciones de Grabación 2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Recortar audio'));
+    await tester.pumpAndSettle();
+    tester
+        .widget<RangeSlider>(find.byType(RangeSlider))
+        .onChanged!(const RangeValues(1000, 8000));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Aplicar'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Agregar'));
     await tester.pumpAndSettle();
 
@@ -163,6 +173,8 @@ void main() {
     expect(recovered.tracks.map((track) => track.source),
         ['voice_2.m4a', 'voice_1.m4a', 'imported.ogg']);
     expect(recovered.localAudioPath, 'voice_2.m4a');
+    expect(recovered.tracks.first.clipStartMs, 1000);
+    expect(recovered.tracks.first.clipEndMs, 8000);
   });
 
   testWidgets('the playlist advances at the end of a track', (tester) async {
@@ -201,6 +213,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(player.opened, ['first.m4a', 'second.ogg']);
     expect(find.byTooltip('Pausar Segunda'), findsOneWidget);
+    await tester.tap(find.byTooltip('Repetición'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Repetir lista'));
+    await tester.pumpAndSettle();
+    player.states.add(PlayerState(true, ProcessingState.completed));
+    await tester.pumpAndSettle();
+    expect(player.opened, ['first.m4a', 'second.ogg', 'first.m4a']);
   });
 
   testWidgets('a favorite song with only a link saves and opens from its card',

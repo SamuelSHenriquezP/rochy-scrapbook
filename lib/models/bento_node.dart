@@ -1065,6 +1065,7 @@ class FlipDetailPayload extends BentoPayload {
     required this.waveformSamples,
     this.backSubtitle = '',
     this.localAudioPath = '',
+    this.imageUrl = '',
   });
 
   final String title;
@@ -1077,6 +1078,9 @@ class FlipDetailPayload extends BentoPayload {
   final String backSubtitle;
   final String localAudioPath;
 
+  /// Optional image shown on the front face, replacing the ritual icon.
+  final String imageUrl;
+
   FlipDetailPayload copyWith({
     String? title,
     String? microText,
@@ -1087,6 +1091,7 @@ class FlipDetailPayload extends BentoPayload {
     List<double>? waveformSamples,
     String? backSubtitle,
     String? localAudioPath,
+    String? imageUrl,
   }) {
     return FlipDetailPayload(
       title: title ?? this.title,
@@ -1098,6 +1103,7 @@ class FlipDetailPayload extends BentoPayload {
       waveformSamples: waveformSamples ?? this.waveformSamples,
       backSubtitle: backSubtitle ?? this.backSubtitle,
       localAudioPath: localAudioPath ?? this.localAudioPath,
+      imageUrl: imageUrl ?? this.imageUrl,
     );
   }
 
@@ -1112,6 +1118,7 @@ class FlipDetailPayload extends BentoPayload {
         'waveformSamples': waveformSamples,
         'backSubtitle': backSubtitle,
         'localAudioPath': localAudioPath,
+        'imageUrl': imageUrl,
       };
 
   factory FlipDetailPayload.fromJson(Map<String, dynamic> json) {
@@ -1128,6 +1135,7 @@ class FlipDetailPayload extends BentoPayload {
           .toList(),
       backSubtitle: json['backSubtitle'] as String? ?? '',
       localAudioPath: json['localAudioPath'] as String? ?? '',
+      imageUrl: json['imageUrl'] as String? ?? '',
     );
   }
 }
@@ -1194,6 +1202,9 @@ class RochyAudioTrack {
     this.artist = '',
     this.link = '',
     this.note = '',
+    this.isSpecial = false,
+    this.clipStartMs = 0,
+    this.clipEndMs,
   });
 
   final String id;
@@ -1203,6 +1214,9 @@ class RochyAudioTrack {
   final String artist;
   final String link;
   final String note;
+  final bool isSpecial;
+  final int clipStartMs;
+  final int? clipEndMs;
 
   Uri? get externalLink {
     final uri = Uri.tryParse(link.trim());
@@ -1215,7 +1229,14 @@ class RochyAudioTrack {
     return uri;
   }
 
-  RochyAudioTrack copyWith({String? title, String? source}) => RochyAudioTrack(
+  RochyAudioTrack copyWith({
+    String? title,
+    String? source,
+    int? clipStartMs,
+    int? clipEndMs,
+    bool clearClip = false,
+  }) =>
+      RochyAudioTrack(
         id: id,
         title: title ?? this.title,
         source: source ?? this.source,
@@ -1223,6 +1244,9 @@ class RochyAudioTrack {
         artist: artist,
         link: link,
         note: note,
+        isSpecial: isSpecial,
+        clipStartMs: clearClip ? 0 : (clipStartMs ?? this.clipStartMs),
+        clipEndMs: clearClip ? null : (clipEndMs ?? this.clipEndMs),
       );
 
   Map<String, dynamic> toJson() => {
@@ -1233,6 +1257,9 @@ class RochyAudioTrack {
         if (artist.isNotEmpty) 'artist': artist,
         if (link.isNotEmpty) 'link': link,
         if (note.isNotEmpty) 'note': note,
+        if (isSpecial) 'isSpecial': true,
+        if (clipStartMs > 0) 'clipStartMs': clipStartMs,
+        if (clipEndMs != null) 'clipEndMs': clipEndMs,
       };
 
   factory RochyAudioTrack.fromJson(Map<String, dynamic> json) =>
@@ -1244,6 +1271,9 @@ class RochyAudioTrack {
         artist: json['artist'] as String? ?? '',
         link: json['link'] as String? ?? '',
         note: json['note'] as String? ?? '',
+        isSpecial: json['isSpecial'] == true,
+        clipStartMs: (json['clipStartMs'] as int? ?? 0).clamp(0, 86400000),
+        clipEndMs: (json['clipEndMs'] as int?)?.clamp(0, 86400000),
       );
 }
 
@@ -1393,21 +1423,25 @@ class CheckListItem {
     required this.id,
     required this.text,
     this.isHighlighted = false,
+    this.imageUrl = '',
   });
 
   final String id;
   final String text;
   final bool isHighlighted;
+  final String imageUrl;
 
   CheckListItem copyWith({
     String? id,
     String? text,
     bool? isHighlighted,
+    String? imageUrl,
   }) {
     return CheckListItem(
       id: id ?? this.id,
       text: text ?? this.text,
       isHighlighted: isHighlighted ?? this.isHighlighted,
+      imageUrl: imageUrl ?? this.imageUrl,
     );
   }
 
@@ -1415,6 +1449,7 @@ class CheckListItem {
         'id': id,
         'text': text,
         'isHighlighted': isHighlighted,
+        'imageUrl': imageUrl,
       };
 
   factory CheckListItem.fromJson(Map<String, dynamic> json) {
@@ -1422,6 +1457,7 @@ class CheckListItem {
       id: json['id'] as String,
       text: json['text'] as String,
       isHighlighted: json['isHighlighted'] as bool? ?? false,
+      imageUrl: json['imageUrl'] as String? ?? '',
     );
   }
 }
@@ -1574,12 +1610,48 @@ class CountdownPayload extends BentoPayload {
     required this.targetDate,
     required this.subtitle,
     this.countMode = 'since',
+    this.repeatYearly = false,
+    this.reminderDaysBefore,
+    this.reminderMinuteOfDay = 540,
   });
 
   final String title;
   final DateTime targetDate;
   final String subtitle;
   final String countMode;
+  final bool repeatYearly;
+  final int? reminderDaysBefore;
+  final int reminderMinuteOfDay;
+
+  DateTime occurrenceIn(int year) {
+    final lastDay = DateTime(year, targetDate.month + 1, 0).day;
+    return DateTime(year, targetDate.month, targetDate.day.clamp(1, lastDay));
+  }
+
+  DateTime nextOccurrence(DateTime now) {
+    if (!repeatYearly) return targetDate;
+    final today = DateTime(now.year, now.month, now.day);
+    final year = now.year < targetDate.year ? targetDate.year : now.year;
+    final date = occurrenceIn(year);
+    return date.isBefore(today) ? occurrenceIn(year + 1) : date;
+  }
+
+  Iterable<DateTime> futureReminders(DateTime now) sync* {
+    if (reminderDaysBefore == null) return;
+    final nextYear = nextOccurrence(now).year;
+    for (var i = 0; i < (repeatYearly ? 3 : 1); i++) {
+      final date = occurrenceIn(nextYear + i);
+      final scheduled = reminderFor(date);
+      if (scheduled != null && scheduled.isAfter(now)) yield scheduled;
+    }
+  }
+
+  DateTime? reminderFor(DateTime occurrence) {
+    final days = reminderDaysBefore;
+    if (days == null) return null;
+    return DateTime(occurrence.year, occurrence.month, occurrence.day - days,
+        reminderMinuteOfDay ~/ 60, reminderMinuteOfDay % 60);
+  }
 
   CountdownPayload copyWith({
     String? title,
@@ -1592,6 +1664,9 @@ class CountdownPayload extends BentoPayload {
       targetDate: targetDate ?? this.targetDate,
       subtitle: subtitle ?? this.subtitle,
       countMode: countMode ?? this.countMode,
+      repeatYearly: repeatYearly,
+      reminderDaysBefore: reminderDaysBefore,
+      reminderMinuteOfDay: reminderMinuteOfDay,
     );
   }
 
@@ -1601,6 +1676,11 @@ class CountdownPayload extends BentoPayload {
         'targetDate': targetDate.toIso8601String(),
         'subtitle': subtitle,
         'countMode': countMode,
+        if (repeatYearly) 'repeatYearly': true,
+        if (reminderDaysBefore != null)
+          'reminderDaysBefore': reminderDaysBefore,
+        if (reminderMinuteOfDay != 540)
+          'reminderMinuteOfDay': reminderMinuteOfDay,
       };
 
   factory CountdownPayload.fromJson(Map<String, dynamic> json) {
@@ -1609,6 +1689,10 @@ class CountdownPayload extends BentoPayload {
       targetDate: DateTime.parse(json['targetDate'] as String),
       subtitle: json['subtitle'] as String? ?? '',
       countMode: json['countMode'] as String? ?? 'since',
+      repeatYearly: json['repeatYearly'] == true,
+      reminderDaysBefore: (json['reminderDaysBefore'] as int?)?.clamp(0, 30),
+      reminderMinuteOfDay:
+          (json['reminderMinuteOfDay'] as int? ?? 540).clamp(0, 1439),
     );
   }
 }
@@ -1891,6 +1975,7 @@ class PhotoStripPayload extends BentoPayload {
     this.photoBackgroundHex,
     this.frames = const [],
     this.photoCaptions = const [],
+    this.photoWidths = const [],
   });
 
   final String title;
@@ -1904,11 +1989,13 @@ class PhotoStripPayload extends BentoPayload {
   final int? photoBackgroundHex;
   final List<PhotoStripFrame> frames;
   final List<String> photoCaptions;
+  final List<int> photoWidths;
 
   PhotoStripFrame frameAt(int index) =>
       index < frames.length ? frames[index] : const PhotoStripFrame();
   String captionAt(int index) =>
       index < photoCaptions.length ? photoCaptions[index] : '';
+  int widthAt(int index) => index < photoWidths.length ? photoWidths[index] : 2;
 
   List<int> resolveCollageRows({required int defaultColumns}) {
     var remaining = imageUrls.length.clamp(0, maxPhotos);
@@ -1943,6 +2030,7 @@ class PhotoStripPayload extends BentoPayload {
       imageUrls: indices.map((i) => imageUrls[i]).toList(),
       frames: indices.map(frameAt).toList(),
       photoCaptions: indices.map(captionAt).toList(),
+      photoWidths: indices.map(widthAt).toList(),
     );
   }
 
@@ -1959,6 +2047,7 @@ class PhotoStripPayload extends BentoPayload {
     bool clearPhotoBackground = false,
     List<PhotoStripFrame>? frames,
     List<String>? photoCaptions,
+    List<int>? photoWidths,
   }) {
     return PhotoStripPayload(
       title: title ?? this.title,
@@ -1974,6 +2063,7 @@ class PhotoStripPayload extends BentoPayload {
           : photoBackgroundHex ?? this.photoBackgroundHex,
       frames: frames ?? this.frames,
       photoCaptions: photoCaptions ?? this.photoCaptions,
+      photoWidths: photoWidths ?? this.photoWidths,
     );
   }
 
@@ -1994,6 +2084,7 @@ class PhotoStripPayload extends BentoPayload {
           'frames': frames.map((frame) => frame.toJson()).toList(),
         if (photoCaptions.any((caption) => caption.isNotEmpty))
           'photoCaptions': photoCaptions,
+        if (photoWidths.any((width) => width != 2)) 'photoWidths': photoWidths,
       };
 
   factory PhotoStripPayload.fromJson(Map<String, dynamic> json) {
@@ -2019,6 +2110,10 @@ class PhotoStripPayload extends BentoPayload {
       photoCaptions: (json['photoCaptions'] as List? ?? const [])
           .take(maxPhotos)
           .map((value) => value is String ? value : '')
+          .toList(),
+      photoWidths: (json['photoWidths'] as List? ?? const [])
+          .take(maxPhotos)
+          .map((value) => value is int ? value.clamp(1, 5) : 2)
           .toList(),
       frames: (json['frames'] as List? ?? const [])
           .take(maxPhotos)
@@ -2139,6 +2234,7 @@ class PlanTicketPayload extends BentoPayload {
   const PlanTicketPayload({
     required this.title,
     this.whenLabel = '',
+    this.calendarDate,
     this.placeLabel = '',
     this.promiseNote = '',
     this.isRedeemed = false,
@@ -2148,6 +2244,14 @@ class PlanTicketPayload extends BentoPayload {
 
   final String title;
   final String whenLabel;
+  final DateTime? calendarDate;
+  String get displayWhen {
+    final date = calendarDate;
+    return whenLabel.isNotEmpty || date == null
+        ? whenLabel
+        : '${date.day}/${date.month}/${date.year}';
+  }
+
   final String placeLabel;
   final String promiseNote;
   final bool isRedeemed;
@@ -2167,6 +2271,7 @@ class PlanTicketPayload extends BentoPayload {
     return PlanTicketPayload(
       title: title ?? this.title,
       whenLabel: whenLabel ?? this.whenLabel,
+      calendarDate: calendarDate,
       placeLabel: placeLabel ?? this.placeLabel,
       promiseNote: promiseNote ?? this.promiseNote,
       isRedeemed: isRedeemed ?? this.isRedeemed,
@@ -2179,6 +2284,8 @@ class PlanTicketPayload extends BentoPayload {
   Map<String, dynamic> toJson() => <String, dynamic>{
         'title': title,
         'whenLabel': whenLabel,
+        if (calendarDate != null)
+          'calendarDate': calendarDate!.toIso8601String(),
         'placeLabel': placeLabel,
         'promiseNote': promiseNote,
         'isRedeemed': isRedeemed,
@@ -2190,6 +2297,7 @@ class PlanTicketPayload extends BentoPayload {
     return PlanTicketPayload(
       title: json['title'] as String? ?? 'Plan juntos',
       whenLabel: json['whenLabel'] as String? ?? '',
+      calendarDate: DateTime.tryParse(json['calendarDate'] as String? ?? ''),
       placeLabel: json['placeLabel'] as String? ?? '',
       promiseNote: json['promiseNote'] as String? ?? '',
       isRedeemed: json['isRedeemed'] as bool? ?? false,

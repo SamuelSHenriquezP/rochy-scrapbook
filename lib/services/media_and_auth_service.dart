@@ -13,6 +13,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:video_player/video_player.dart';
+import '../models/photo_tone.dart';
 import 'media_object_url.dart';
 
 Uint8List? _encodeOpaquePhoto(({Uint8List rgba, int width, int height}) photo) {
@@ -494,6 +495,7 @@ class MediaAndAuthService {
     required ui.Rect crop,
     int quarterTurns = 0,
     bool mirror = false,
+    double straightenRadians = 0,
     List<double>? colorMatrix,
     int maxDimension = 1280,
   }) async {
@@ -501,6 +503,7 @@ class MediaAndAuthService {
         crop: crop,
         quarterTurns: quarterTurns,
         mirror: mirror,
+        straightenRadians: straightenRadians,
         colorMatrix: colorMatrix,
         maxDimension: maxDimension);
     try {
@@ -548,6 +551,7 @@ class MediaAndAuthService {
     required ui.Rect crop,
     required int quarterTurns,
     required bool mirror,
+    double straightenRadians = 0,
     List<double>? colorMatrix,
     required int maxDimension,
   }) async {
@@ -571,6 +575,14 @@ class MediaAndAuthService {
     if (mirror) {
       canvas.translate(width, 0);
       canvas.scale(-1, 1);
+    }
+    if (straightenRadians != 0) {
+      final scale = photoStraightenScale(straightenRadians, width / height);
+      canvas
+        ..translate(width / 2, height / 2)
+        ..rotate(straightenRadians)
+        ..scale(scale)
+        ..translate(-width / 2, -height / 2);
     }
     final offset = switch (rotation) {
       1 => ui.Offset(sourceHeight, 0),

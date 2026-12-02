@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/bento_node.dart';
@@ -14,6 +16,8 @@ final rochyPlaylistAudioPlayerProvider =
     Provider<AudioPlayer Function()>((ref) => AudioPlayer.new);
 final rochyOpenSongLinkProvider = Provider<Future<bool> Function(Uri)>(
     (ref) => (uri) => launchUrl(uri, mode: LaunchMode.externalApplication));
+
+enum _PlaylistRepeat { off, list, song }
 
 String formatAudioTime(Duration time) {
   final seconds = time.inSeconds;
@@ -66,6 +70,7 @@ class AudioPlaylistPlayer extends ConsumerStatefulWidget {
     this.onRename,
     this.onMove,
     this.onRemove,
+    this.onTrim,
     this.songList = false,
   });
 
@@ -76,6 +81,7 @@ class AudioPlaylistPlayer extends ConsumerStatefulWidget {
   final ValueChanged<RochyAudioTrack>? onRename;
   final ReorderCallback? onMove;
   final ValueChanged<int>? onRemove;
+  final ValueChanged<RochyAudioTrack>? onTrim;
   final bool songList;
 
   @override
@@ -91,6 +97,12 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
   bool _loading = false;
   bool _finished = false;
   String? _error;
+  double _speed = 1;
+  bool _shuffle = false;
+  final _playedSongs = <String>{};
+  _PlaylistRepeat _repeat = _PlaylistRepeat.off;
+  String? _resumeKey;
+  bool _sourceReady = false;
 
   int get _selectedIndex =>
       widget.tracks.indexWhere((track) => track.id == _selected?.id);
@@ -102,6 +114,42 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
       if (widget.tracks[i].source.isNotEmpty) return i;
     }
     return null;
+  }
+
+  int? _nextAudio() {
+    if (!_shuffle) {
+      return _adjacentAudio(_selectedIndex, 1) ??
+          (_repeat == _PlaylistRepeat.list ? _adjacentAudio(-1, 1) : null);
+    }
+    final playable = [
+      for (var i = 0; i < widget.tracks.length; i++)
+        if (widget.tracks[i].source.isNotEmpty && i != _selectedIndex) i,
+    ];
+    var remaining = playable
+        .where((index) => !_playedSongs.contains(widget.tracks[index].id))
+        .toList();
+    if (remaining.isEmpty && _repeat == _PlaylistRepeat.list) {
+      _playedSongs.clear();
+      if (playable.isEmpty) return _adjacentAudio(-1, 1);
+      remaining = playable;
+    }
+    return remaining.isEmpty
+        ? null
+        : remaining[Random().nextInt(remaining.length)];
+  }
+
+  void _rememberPosition() {
+    final key = _resumeKey;
+    final player = _player;
+    if (!_sourceReady || key == null || player == null) return;
+    final value = player.position.inMilliseconds;
+    unawaited(SharedPreferences.getInstance().then((prefs) async {
+      if (_finished || value < 1000) {
+        await prefs.remove(key);
+      } else {
+        await prefs.setInt(key, value);
+      }
+    }).catchError((Object _) {}));
   }
 
   Future<void> _openSongLink(Uri uri) async {
@@ -123,8 +171,12 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
     if (_selected != null &&
         (!widget.enabled ||
             index < 0 ||
-            widget.tracks[index].source != _selected!.source)) {
+            widget.tracks[index].source != _selected!.source ||
+            widget.tracks[index].clipStartMs != _selected!.clipStartMs ||
+            widget.tracks[index].clipEndMs != _selected!.clipEndMs)) {
+      _rememberPosition();
       _selected = null;
+      _sourceReady = false;
       _loading = false;
       unawaited(_stop());
     }
@@ -144,6 +196,7 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
 
   @override
   void dispose() {
+    _rememberPosition();
     unawaited(_subscription?.cancel());
     final player = _player;
     final playback = _playback;
@@ -174,8 +227,19 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
         return;
       }
       _finished = true;
-      final next = _adjacentAudio(_selectedIndex, 1);
-      if (widget.autoAdvance && next != null) {
+      _rememberPosition();
+      if (_repeat == _PlaylistRepeat.song) {
+        unawaited(player.seek(Duration.zero).then((_) {
+          if (!mounted) return;
+          _finished = false;
+          _play(player);
+          setState(() {});
+        }).catchError((Object _) => _showPlaybackError()));
+        return;
+      }
+      final next = _nextAudio();
+      if ((widget.autoAdvance || _repeat == _PlaylistRepeat.list || _shuffle) &&
+          next != null) {
         unawaited(_open(widget.tracks[next]));
       } else {
         unawaited(player.pause().catchError((Object _) {}));
@@ -185,8 +249,13 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
     return player;
   }
 
-  Future<void> _open(RochyAudioTrack track) async {
+  Future<void> _open(RochyAudioTrack track, {bool forTrim = false}) async {
     if (!widget.enabled || _loading || track.source.isEmpty) return;
+    _rememberPosition();
+    _sourceReady = false;
+    _resumeKey = widget.songList || forTrim
+        ? null
+        : 'us_audio_position:${ref.read(bentoCanvasProvider).viewerAuthor}:${track.id}:${track.clipStartMs}:${track.clipEndMs}';
     setState(() {
       _selected = track;
       _error = null;
@@ -210,16 +279,47 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
         source = playback.url;
       }
       final uri = Uri.tryParse(source);
+      final Duration? duration;
       if (uri != null &&
           ['https', 'http', 'data', 'blob'].contains(uri.scheme)) {
-        await player.setUrl(source, headers: _playback?.headers);
+        duration = await player.setUrl(source, headers: _playback?.headers);
       } else {
-        await player
+        duration = await player
             .setFilePath(uri?.scheme == 'file' ? uri!.toFilePath() : source);
       }
       if (!mounted || _selected != track) return;
+      if (!forTrim &&
+          duration != null &&
+          (track.clipStartMs > 0 || track.clipEndMs != null)) {
+        final end = (track.clipEndMs ?? duration.inMilliseconds)
+            .clamp(0, duration.inMilliseconds);
+        if (end > track.clipStartMs) {
+          await player.setClip(
+            start: Duration(milliseconds: track.clipStartMs),
+            end: Duration(milliseconds: end),
+          );
+        }
+      }
+      final resumeKey = _resumeKey;
+      if (resumeKey != null) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final position = prefs.getInt(resumeKey) ?? 0;
+          if (mounted &&
+              _selected == track &&
+              position > 0 &&
+              position < (player.duration?.inMilliseconds ?? 0)) {
+            await player.seek(Duration(milliseconds: position));
+          }
+        } catch (_) {}
+      }
+      if (!mounted || _selected != track) return;
       _finished = false;
-      _play(player);
+      _sourceReady = true;
+      if (!forTrim) {
+        _playedSongs.add(track.id);
+        _play(player);
+      }
     } catch (_) {
       await _stop();
       _showPlaybackError();
@@ -238,6 +338,7 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
     try {
       if (player.playing && !_finished) {
         await player.pause();
+        _rememberPosition();
       } else {
         if (_finished) {
           await player.seek(Duration.zero);
@@ -256,6 +357,65 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
     _finished = false;
     unawaited(
         player.seek(position).catchError((Object _) => _showPlaybackError()));
+  }
+
+  Future<void> _editClip(RochyAudioTrack track) async {
+    await _open(track, forTrim: true);
+    if (!mounted || _selected != track || !_sourceReady) return;
+    final total = _player?.duration?.inMilliseconds ?? 0;
+    if (total < 500) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+          content: Text('No se pudo leer la duración del audio.')));
+      return;
+    }
+    var start = track.clipStartMs.clamp(0, total - 1);
+    var end = (track.clipEndMs ?? total).clamp(start + 1, total);
+    final updated = await showDialog<RochyAudioTrack>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Recortar audio'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('${formatAudioTime(Duration(milliseconds: start))} – '
+                '${formatAudioTime(Duration(milliseconds: end))}'),
+            RangeSlider(
+              max: total.toDouble(),
+              values: RangeValues(start.toDouble(), end.toDouble()),
+              onChanged: (range) => update(() {
+                start = range.start.round().clamp(0, total - 1);
+                end = range.end.round().clamp(start + 1, total);
+              }),
+            ),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () =>
+                    Navigator.pop(context, track.copyWith(clearClip: true)),
+                child: const Text('Restaurar')),
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancelar')),
+            FilledButton(
+              onPressed: () => Navigator.pop(
+                  context,
+                  track.copyWith(
+                      clearClip: start == 0 && end == total,
+                      clipStartMs: start,
+                      clipEndMs: end)),
+              child: const Text('Aplicar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    await _stop();
+    if (!mounted) return;
+    setState(() {
+      _selected = null;
+      _sourceReady = false;
+    });
+    if (updated != null) widget.onTrim?.call(updated);
   }
 
   @override
@@ -278,6 +438,46 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
                   child: Text(_error!,
                       style: TextStyle(color: widget.theme.terracotta)),
                 ),
+              if (widget.songList &&
+                  widget.tracks.any((track) => track.source.isNotEmpty))
+                Wrap(spacing: 8, children: [
+                  FilterChip(
+                    avatar: const Icon(Icons.shuffle, size: 17),
+                    label: const Text('Aleatorio'),
+                    selected: _shuffle,
+                    onSelected: (value) => setState(() {
+                      _shuffle = value;
+                      _playedSongs.clear();
+                      if (_selected != null) _playedSongs.add(_selected!.id);
+                    }),
+                  ),
+                  PopupMenuButton<_PlaylistRepeat>(
+                    tooltip: 'Repetición',
+                    initialValue: _repeat,
+                    onSelected: (value) => setState(() => _repeat = value),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                          value: _PlaylistRepeat.off,
+                          child: Text('Sin repetir')),
+                      PopupMenuItem(
+                          value: _PlaylistRepeat.list,
+                          child: Text('Repetir lista')),
+                      PopupMenuItem(
+                          value: _PlaylistRepeat.song,
+                          child: Text('Repetir canción')),
+                    ],
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Icon(
+                          _repeat == _PlaylistRepeat.song
+                              ? Icons.repeat_one
+                              : Icons.repeat,
+                          color: _repeat == _PlaylistRepeat.off
+                              ? widget.theme.inkSecondary
+                              : widget.theme.brandAccent),
+                    ),
+                  ),
+                ]),
               if (current >= 0 && !_loading && _error == null)
                 _transport(current),
               for (var i = 0; i < widget.tracks.length; i++)
@@ -292,7 +492,9 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
   Widget _transport(int index) {
     final player = _player!;
     final previous = _adjacentAudio(index, -1);
-    final next = _adjacentAudio(index, 1);
+    final canGoNext = _adjacentAudio(index, 1) != null ||
+        _repeat == _PlaylistRepeat.list ||
+        (_shuffle && _adjacentAudio(index, -1) != null);
     return StreamBuilder<Duration?>(
       stream: player.durationStream,
       builder: (context, duration) => StreamBuilder<Duration>(
@@ -321,16 +523,58 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
                         : null,
                     icon: const Icon(Icons.skip_previous_rounded),
                   ),
+                  if (!widget.songList)
+                    IconButton(
+                      tooltip: 'Retroceder 10 segundos',
+                      icon: const Icon(Icons.replay_10),
+                      onPressed: max <= 0
+                          ? null
+                          : () => _seek(Duration(
+                              milliseconds: (position - 10000).clamp(0, max))),
+                    ),
                   Text(
                       '${formatAudioTime(current)} / ${formatAudioTime(total)}'),
+                  if (!widget.songList)
+                    IconButton(
+                      tooltip: 'Adelantar 10 segundos',
+                      icon: const Icon(Icons.forward_10),
+                      onPressed: max <= 0
+                          ? null
+                          : () => _seek(Duration(
+                              milliseconds: (position + 10000).clamp(0, max))),
+                    ),
                   IconButton(
                     tooltip: 'Audio siguiente',
-                    onPressed:
-                        next != null ? () => _open(widget.tracks[next]) : null,
+                    onPressed: canGoNext
+                        ? () {
+                            final next = _nextAudio();
+                            if (next != null) _open(widget.tracks[next]);
+                          }
+                        : null,
                     icon: const Icon(Icons.skip_next_rounded),
                   ),
                 ],
               ),
+              if (!widget.songList)
+                PopupMenuButton<double>(
+                  tooltip: 'Velocidad de reproducción',
+                  initialValue: _speed,
+                  onSelected: (speed) async {
+                    try {
+                      await player.setSpeed(speed);
+                      if (mounted) setState(() => _speed = speed);
+                    } catch (_) {
+                      _showPlaybackError();
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    for (final speed in [.75, 1.0, 1.25, 1.5, 2.0])
+                      PopupMenuItem(value: speed, child: Text('$speed×')),
+                  ],
+                  child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text('$_speed×')),
+                ),
             ],
           );
         },
@@ -353,6 +597,8 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
     final details = [
       if (track.artist.isNotEmpty) track.artist,
       if (track.note.isNotEmpty) track.note,
+      if (track.isSpecial && widget.songList) 'Canción especial',
+      if (track.clipStartMs > 0 || track.clipEndMs != null) 'Recortado',
       if (!widget.songList && !playable) 'Archivo no disponible',
       if (playable && track.durationSeconds > 0)
         formatAudioTime(Duration(seconds: track.durationSeconds)),
@@ -388,6 +634,9 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
                         value: 'rename',
                         child: Text(
                             widget.songList ? 'Editar canción' : 'Renombrar')),
+                    if (playable && widget.onTrim != null)
+                      const PopupMenuItem(
+                          value: 'trim', child: Text('Recortar audio')),
                     if (index > 0)
                       const PopupMenuItem(value: 'up', child: Text('Subir')),
                     if (index < widget.tracks.length - 1)
@@ -399,6 +648,8 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
                     switch (action) {
                       case 'rename':
                         widget.onRename?.call(track);
+                      case 'trim':
+                        unawaited(_editClip(track));
                       case 'up':
                         widget.onMove?.call(index, index - 1);
                       case 'down':

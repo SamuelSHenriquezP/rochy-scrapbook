@@ -8,6 +8,8 @@ import '../../models/bento_node.dart';
 import '../../providers/bento_canvas_provider.dart';
 import '../../services/location_service.dart';
 import '../../services/media_and_auth_service.dart';
+import '../../services/rochy_notification_service.dart';
+import '../../services/rochy_protected_media.dart';
 import '../../theme/rochy_theme.dart';
 import '../bento_size_picker.dart';
 import '../audio_playlist_player.dart';
@@ -191,12 +193,16 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   final _photographerNoteCtrl = TextEditingController();
   final _videoPosterCtrl = TextEditingController();
   final _mediaLinkCtrl = TextEditingController();
+  final _flipImageCtrl = TextEditingController();
   final _itemsCtrl = TextEditingController();
   final _tagsCtrl = TextEditingController();
   late String _iconKey;
   late LocationPinStyle _pinStyle;
   late int _starCount;
   late String _countMode;
+  bool _repeatDateYearly = false;
+  int? _reminderDaysBefore;
+  int _reminderMinuteOfDay = 540;
   late DateTime _targetDate;
   late String _bookOrMovie;
   late int _rating;
@@ -217,12 +223,17 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   final _stripPreviewKey = GlobalKey();
   List<PhotoStripFrame> _stripFrames = [];
   List<String> _stripCaptions = [];
+  List<int> _stripWidths = [];
+  List<double>? _lastStripColor;
+  String? _lastStripColorSource;
+  bool _applyingStripColor = false;
   bool _showPreview = false;
   bool _manualSize = false;
   String _moodKey = 'sunny';
   int _energyLevel = 4;
   String _cravingCategory = 'drink';
   bool _planRedeemed = false;
+  DateTime? _planCalendarDate;
   bool _quotePlainText = false;
   List<SketchStroke> _sketchStrokes = <SketchStroke>[];
   List<PolaroidThreadItem> _threadPhotos = <PolaroidThreadItem>[];
@@ -417,6 +428,9 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     _pinStyle = LocationPinStyle.polaroid;
     _starCount = 5;
     _countMode = 'since';
+    _repeatDateYearly = false;
+    _reminderDaysBefore = null;
+    _reminderMinuteOfDay = 540;
     _targetDate = DateTime.now();
     _bookOrMovie = 'book';
     _rating = 5;
@@ -496,6 +510,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           media = p.voiceNoteLabel;
           _iconKey = p.iconKey;
           _localAudioPath = p.localAudioPath;
+          _flipImageCtrl.text = p.imageUrl;
         case final QuotePayload p:
           t = p.quoteText;
           sec = p.contextLabel;
@@ -531,6 +546,9 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           sec = p.subtitle;
           _targetDate = p.targetDate;
           _countMode = p.countMode;
+          _repeatDateYearly = p.repeatYearly;
+          _reminderDaysBefore = p.reminderDaysBefore;
+          _reminderMinuteOfDay = p.reminderMinuteOfDay;
         case final PaletteMoodPayload p:
           t = p.title;
           sec = p.scentNote;
@@ -572,6 +590,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           _stripBackgroundHex = p.photoBackgroundHex;
           _stripFrames = List.generate(_stripImages.length, photos.frameAt);
           _stripCaptions = List.generate(_stripImages.length, photos.captionAt);
+          _stripWidths = List.generate(_stripImages.length, photos.widthAt);
         case final MoodPulsePayload p:
           t = p.title;
           sec = p.dateLabel;
@@ -590,6 +609,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           ter = p.placeLabel;
           body = p.promiseNote;
           _planRedeemed = p.isRedeemed;
+          _planCalendarDate = p.calendarDate;
           _latitude = p.latitude;
           _longitude = p.longitude;
         case final SketchDoodlePayload p:
@@ -748,6 +768,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     _photographerNoteCtrl.dispose();
     _videoPosterCtrl.dispose();
     _mediaLinkCtrl.dispose();
+    _flipImageCtrl.dispose();
     _itemsCtrl.dispose();
     _tagsCtrl.dispose();
     for (final c in _threadCaptionCtrls) {
@@ -924,6 +945,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             durationSeconds: prev?.durationSeconds ?? 18,
             backSubtitle: body,
             localAudioPath: _localAudioPath,
+            imageUrl: _flipImageCtrl.text.trim(),
             waveformSamples: prev?.waveformSamples ??
                 const <double>[
                   0.30,
@@ -1031,6 +1053,9 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           targetDate: _targetDate,
           subtitle: sec,
           countMode: _countMode,
+          repeatYearly: _repeatDateYearly,
+          reminderDaysBefore: _reminderDaysBefore,
+          reminderMinuteOfDay: _reminderMinuteOfDay,
         ),
       BentoNodeType.paletteMood => PaletteMoodPayload(
           title: t,
@@ -1077,6 +1102,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           photoBackgroundHex: _stripBackgroundHex,
           frames: List.of(_stripFrames),
           photoCaptions: List.of(_stripCaptions),
+          photoWidths: List.of(_stripWidths),
         ),
       BentoNodeType.moodPulse => MoodPulsePayload(
           title: t,
@@ -1095,6 +1121,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       BentoNodeType.planTicket => PlanTicketPayload(
           title: t,
           whenLabel: sec,
+          calendarDate: _planCalendarDate,
           placeLabel: ter,
           promiseNote: body,
           isRedeemed: _planRedeemed,
@@ -1226,7 +1253,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     return cropped;
   }
 
-  Future<String?> _editPhotoSource(String source) async {
+  Future<String?> _editPhotoSource(String source,
+      {ValueChanged<List<double>>? onSaveColor}) async {
     if (source.isEmpty) return null;
     HapticFeedback.selectionClick();
     return showRochyPhotoCropSheet(
@@ -1234,6 +1262,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       ref,
       sourcePath: source,
       theme: widget.theme,
+      onSaveColor: onSaveColor,
     );
   }
 
@@ -1265,6 +1294,20 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       _useLinkSource = false;
     });
     _applyAspectRatioToGrid(ratio);
+  }
+
+  Future<void> _pickFlipImage(ImageSource source) async {
+    final path = await _pickAndCropCompressedPhoto(source);
+    if (path == null || !mounted) return;
+    setState(() => _flipImageCtrl.text = path);
+  }
+
+  Future<void> _pickGiftItemPhoto(int index, ImageSource source) async {
+    final path = await _pickAndCropCompressedPhoto(source);
+    if (path == null || !mounted || index >= _checkItems.length) return;
+    setState(() {
+      _checkItems[index] = _checkItems[index].copyWith(imageUrl: path);
+    });
   }
 
   Future<void> _addPhotoToStrip(ImageSource source) async {
@@ -1299,6 +1342,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       _stripImages.add(path);
       _stripFrames.add(const PhotoStripFrame());
       _stripCaptions.add('');
+      _stripWidths.add(2);
     }
   }
 
@@ -1371,6 +1415,14 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     final payload = node.payload as PhotoStripPayload;
     final selected = _selectedStripPhoto.clamp(0, payload.imageUrls.length - 1);
     final frame = payload.frameAt(selected);
+    final rows = payload.resolveCollageRows(
+        defaultColumns: PhotoStripPayload.automaticColumns(
+            colSpan: node.colSpan, rowSpan: node.rowSpan));
+    var rowEnd = 0;
+    final selectedRow = rows.firstWhere((count) {
+      rowEnd += count;
+      return selected < rowEnd;
+    }, orElse: () => 1);
     void updateFrame(PhotoStripFrame Function(PhotoStripFrame) update) =>
         setState(() => _stripFrames[selected] = update(_stripFrames[selected]));
     return Column(
@@ -1425,6 +1477,20 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             );
           }),
         ),
+        if (_stripLayout == 'collage' && selectedRow > 1) ...[
+          _sectionLabel('Ancho de la foto ${selected + 1}', theme),
+          Slider(
+            key: const ValueKey('strip_photo_width'),
+            min: 1,
+            max: 5,
+            divisions: 4,
+            value: payload.widthAt(selected).toDouble(),
+            onChangeStart: (_) => _beginDraftGesture(),
+            onChangeEnd: (_) => _endDraftGesture(),
+            onChanged: (width) =>
+                setState(() => _stripWidths[selected] = width.round()),
+          ),
+        ],
         _sectionLabel('Encuadre de foto ${selected + 1}', theme),
         Slider(
           key: const ValueKey('strip_preview_zoom'),
@@ -2167,6 +2233,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         _stripImages.removeAt(index);
         _stripFrames.removeAt(index);
         _stripCaptions.removeAt(index);
+        _stripWidths.removeAt(index);
         if (index < _selectedStripPhoto) _selectedStripPhoto--;
         _selectedStripPhoto =
             _selectedStripPhoto.clamp(0, math.max(0, _stripImages.length - 1));
@@ -2174,10 +2241,12 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       return;
     }
     String? value;
+    List<double>? color;
     if (action == 'replace') {
       value = await _pickAndCropCompressedPhoto(ImageSource.gallery);
     } else if (action == 'edit') {
-      value = await _editPhotoSource(source);
+      value = await _editPhotoSource(source,
+          onSaveColor: (matrix) => color = matrix);
       if (value == source) return;
     } else {
       final caption = action == 'caption';
@@ -2227,8 +2296,105 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       } else {
         _stripImages[index] = value!;
         if (action != 'edit') _stripFrames[index] = const PhotoStripFrame();
+        if (color != null) {
+          _lastStripColor = color;
+          _lastStripColorSource = value;
+        }
       }
     });
+  }
+
+  Future<void> _applyStripColorToPhotos() async {
+    final color = _lastStripColor;
+    if (color == null || _applyingStripColor) return;
+    final sources = List<String>.of(_stripImages);
+    final selected = <int>{};
+    final photos = await showDialog<Set<int>>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Aplicar color a otras fotos'),
+          scrollable: true,
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (var i = 0; i < sources.length; i++)
+              if (sources[i] != _lastStripColorSource)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Foto ${i + 1}'),
+                  secondary: SizedBox.square(
+                    dimension: 38,
+                    child: PhotoStripTile(
+                        source: sources[i], frame: _stripFrames[i]),
+                  ),
+                  value: selected.contains(i),
+                  onChanged: (value) => update(() {
+                    if (value == true) {
+                      selected.add(i);
+                    } else {
+                      selected.remove(i);
+                    }
+                  }),
+                ),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancelar')),
+            FilledButton(
+                onPressed: selected.isEmpty
+                    ? null
+                    : () => Navigator.pop(context, selected),
+                child: const Text('Aplicar')),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || photos == null) return;
+    final media = ref.read(mediaAndAuthServiceProvider);
+    final protected = ref.read(rochyProtectedMediaProvider);
+    final config = ref.read(bentoCanvasProvider).cloudConfig;
+    final outputs = <int, String>{};
+    setState(() => _applyingStripColor = true);
+    try {
+      for (final index in photos) {
+        if (!mounted) return;
+        try {
+          final source = sources[index];
+          final bytes = RochyProtectedMedia.isProtected(source)
+              ? await protected.bytes(source, config)
+              : await media.readPhotoBytes(source);
+          final image = await decodeImageFromList(bytes);
+          try {
+            final result = await media.saveEditedPhoto(image,
+                crop: const Rect.fromLTWH(0, 0, 1, 1), colorMatrix: color);
+            if (index < _stripImages.length && _stripImages[index] == source) {
+              outputs[index] = result.path;
+            }
+          } finally {
+            image.dispose();
+          }
+        } catch (_) {
+          // Leave unavailable photos unchanged.
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _applyingStripColor = false;
+          for (final entry in outputs.entries) {
+            if (entry.key < _stripImages.length &&
+                _stripImages[entry.key] == sources[entry.key]) {
+              _stripImages[entry.key] = entry.value;
+            }
+          }
+        });
+        if (outputs.length < photos.length) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+              content:
+                  Text('Algunas fotos no estaban disponibles para editar.')));
+        }
+      }
+    }
   }
 
   Future<PhotoStripFrame?> _editMediaFrame({
@@ -2431,11 +2597,47 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                       _checkItems[index].copyWith(text: text)),
                 ),
               ),
+              if (wish && item.imageUrl.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox(
+                      width: 42,
+                      height: 42,
+                      child: EditorialImage(
+                        imageUrl: item.imageUrl,
+                        fallbackScene: EditorialFallbackScene.handsSunday,
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
+              if (wish)
+                TextButton.icon(
+                  onPressed: () =>
+                      _pickGiftItemPhoto(index, ImageSource.gallery),
+                  icon: const Icon(Icons.photo_outlined, size: 18),
+                  label: Text(item.imageUrl.isEmpty ? 'Foto' : 'Cambiar foto'),
+                ),
+              if (wish)
+                IconButton(
+                  tooltip: 'Tomar foto',
+                  onPressed: () =>
+                      _pickGiftItemPhoto(index, ImageSource.camera),
+                  icon: const Icon(Icons.camera_alt_outlined),
+                ),
+              if (wish && item.imageUrl.isNotEmpty)
+                IconButton(
+                  tooltip: 'Quitar foto',
+                  onPressed: () => setState(
+                      () => _checkItems[index] = item.copyWith(imageUrl: '')),
+                  icon: const Icon(Icons.hide_image_outlined),
+                ),
               IconButton(
                 tooltip: 'Subir elemento',
                 onPressed: index == 0 ? null : () => move(-1),
@@ -2752,7 +2954,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: const StadiumBorder(),
                       ),
-                      onPressed: _audioBusy
+                      onPressed: _audioBusy || _applyingStripColor
                           ? null
                           : () async {
                               HapticFeedback.lightImpact();
@@ -3125,6 +3327,45 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           _field('Título frontal', _titleCtrl, 'Ej. Su café favorito', theme),
           _field('Detalle breve', _secondaryCtrl,
               'Ej. Caramel Macchiato, extra caliente', theme),
+          _sectionLabel('Imagen frontal (opcional)', theme),
+          if (_flipImageCtrl.text.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: SizedBox(
+                  height: 120,
+                  width: double.infinity,
+                  child: EditorialImage(
+                    imageUrl: _flipImageCtrl.text.trim(),
+                    fit: BoxFit.cover,
+                    fallbackScene: EditorialFallbackScene.cafeSunlit,
+                  ),
+                ),
+              ),
+            ),
+          Wrap(
+            spacing: 8,
+            children: <Widget>[
+              OutlinedButton.icon(
+                onPressed: () => _pickFlipImage(ImageSource.gallery),
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text('Elegir foto'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _pickFlipImage(ImageSource.camera),
+                icon: const Icon(Icons.camera_alt_outlined),
+                label: const Text('Tomar foto'),
+              ),
+              if (_flipImageCtrl.text.trim().isNotEmpty)
+                TextButton.icon(
+                  onPressed: () => setState(() => _flipImageCtrl.clear()),
+                  icon: const Icon(Icons.hide_image_outlined),
+                  label: const Text('Quitar'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
           _sectionLabel('Ícono', theme),
           Wrap(
             spacing: 8,
@@ -3399,6 +3640,51 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               ),
             ),
           ),
+          const SizedBox(height: 12),
+          _editorialSwitchTile(
+            title: 'Repetir cada año',
+            value: _repeatDateYearly,
+            theme: theme,
+            onChanged: (value) => setState(() => _repeatDateYearly = value),
+          ),
+          _sectionLabel('Recordatorio', theme),
+          Wrap(spacing: 8, children: [
+            for (final (days, label) in const [
+              (null, 'Sin aviso'),
+              (0, 'Ese día'),
+              (1, 'Un día antes'),
+              (7, 'Una semana antes'),
+            ])
+              ChoiceChip(
+                label: Text(label),
+                selected: _reminderDaysBefore == days,
+                onSelected: (_) => setState(() => _reminderDaysBefore = days),
+              ),
+          ]),
+          if (_reminderDaysBefore != null) ...[
+            OutlinedButton.icon(
+              icon: const Icon(Icons.schedule_rounded),
+              label: Text(TimeOfDay(
+                hour: _reminderMinuteOfDay ~/ 60,
+                minute: _reminderMinuteOfDay % 60,
+              ).format(context)),
+              onPressed: () async {
+                final time = await showTimePicker(
+                  context: context,
+                  initialTime: TimeOfDay(
+                    hour: _reminderMinuteOfDay ~/ 60,
+                    minute: _reminderMinuteOfDay % 60,
+                  ),
+                );
+                if (mounted && time != null) {
+                  setState(() =>
+                      _reminderMinuteOfDay = time.hour * 60 + time.minute);
+                }
+              },
+            ),
+            if (!RochyNotificationService.supportsDateReminders)
+              const Text('Los avisos se reciben en la app de Android o iOS.'),
+          ],
         ];
 
       case BentoNodeType.paletteMood:
@@ -3557,6 +3843,15 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             if (_previewStripLayout) _photoStripPreview(theme),
           ],
           _photoStripEditor(theme),
+          if (_lastStripColor != null &&
+              _stripImages.any((source) => source != _lastStripColorSource))
+            OutlinedButton.icon(
+              onPressed: _applyingStripColor ? null : _applyStripColorToPhotos,
+              icon: const Icon(Icons.color_lens_outlined),
+              label: Text(_applyingStripColor
+                  ? 'Aplicando color…'
+                  : 'Aplicar último color a otras fotos'),
+            ),
           _field('Título del mini-álbum', _titleCtrl,
               'Ej. Domingo en el centro', theme),
           _field('Subtítulo o fecha (opcional)', _secondaryCtrl,
@@ -3687,6 +3982,30 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               theme),
           _field('Cuándo (opcional)', _secondaryCtrl, 'Ej. Este domingo 5 PM',
               theme),
+          Wrap(spacing: 8, children: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.calendar_month_outlined),
+              label: Text(_planCalendarDate == null
+                  ? 'Añadir fecha al calendario'
+                  : keepsakeDateLabel(_planCalendarDate!)),
+              onPressed: () async {
+                final selected = await showDatePicker(
+                  context: context,
+                  firstDate: DateTime(1900),
+                  lastDate: DateTime(2200),
+                  initialDate: _planCalendarDate ?? DateTime.now(),
+                );
+                if (mounted && selected != null) {
+                  setState(() => _planCalendarDate = selected);
+                }
+              },
+            ),
+            if (_planCalendarDate != null)
+              TextButton(
+                onPressed: () => setState(() => _planCalendarDate = null),
+                child: const Text('Quitar fecha del calendario'),
+              ),
+          ]),
           _field('Lugar (opcional)', _tertiaryCtrl, 'Ej. Paseo de las Murallas',
               theme),
           _realLocationPickerTile(theme, isLocationPin: false),
@@ -5371,6 +5690,15 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               theme: theme,
               enabled: !_isRecordingAudio && !_audioBusy,
               onRename: _isAudioPlaylist ? _renameTrack : null,
+              onTrim: !_isAudioPlaylist
+                  ? null
+                  : (track) {
+                      final index = _audioTracks
+                          .indexWhere((item) => item.id == track.id);
+                      if (index >= 0) {
+                        setState(() => _audioTracks[index] = track);
+                      }
+                    },
               onMove: _isAudioPlaylist
                   ? (from, to) => setState(() =>
                       _audioTracks.insert(to, _audioTracks.removeAt(from)))

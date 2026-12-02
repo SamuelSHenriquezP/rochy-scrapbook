@@ -907,6 +907,22 @@ class BentoCanvasNotifier extends Notifier<BentoCanvasState> {
 
   @override
   BentoCanvasState build() {
+    listenSelf((previous, next) {
+      if (previous == null ||
+          (identical(previous.notebooks, next.notebooks) &&
+              previous.viewerAuthor == next.viewerAuthor)) {
+        return;
+      }
+      unawaited(
+          ref.read(rochyNotificationServiceProvider).reconcileDateReminders([
+        for (final book in next.visibleNotebooks)
+          for (final node in book.nodes)
+            if (!next.isHiddenSurpriseForViewer(node))
+              if (node.payload case final CountdownPayload date)
+                if (date.reminderDaysBefore != null)
+                  ('${book.entity.id}/${node.id}', date),
+      ]));
+    });
     ref.onDispose(() {
       _stopTicker();
       _cloudDebounceTimer?.cancel();
@@ -1289,7 +1305,7 @@ class BentoCanvasNotifier extends Notifier<BentoCanvasState> {
 
   void setTabIndex(int index) {
     state = state.copyWith(
-      activeTabIndex: index.clamp(0, 3),
+      activeTabIndex: index.clamp(0, 4),
       clearSelectedNode: true,
       clearActiveWidget: true,
       isConnectingMode: false,
