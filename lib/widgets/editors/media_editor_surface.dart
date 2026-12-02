@@ -9,8 +9,11 @@ class MediaEditorSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors =
-        ColorScheme.fromSeed(seedColor: accent, brightness: Brightness.dark);
+    final colors = ColorScheme.dark(
+      primary: accent,
+      secondary: const Color(0xFFE7C7B4),
+      surface: const Color(0xFF17181B),
+    );
     return Theme(
       data: Theme.of(context).copyWith(
         colorScheme: colors,
@@ -18,7 +21,7 @@ class MediaEditorSurface extends StatelessWidget {
         iconTheme: IconThemeData(color: colors.onSurface),
       ),
       child: Material(
-        color: const Color(0xFF1A1411),
+        color: const Color(0xFF17181B),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
         clipBehavior: Clip.antiAlias,
         child: DefaultTextStyle.merge(

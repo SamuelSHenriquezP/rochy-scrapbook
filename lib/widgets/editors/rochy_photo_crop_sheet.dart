@@ -529,30 +529,31 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
       ignoring: _saving,
       child: Column(children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (final (tool, label) in const [
-                (_PhotoTool.crop, 'Recorte'),
-                (_PhotoTool.filters, 'Filtros'),
-                (_PhotoTool.adjust, 'Ajustes'),
-              ])
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: ChoiceChip(
-                      label: Text(label),
-                      selected: _tool == tool,
-                      showCheckmark: false,
-                      onSelected: (_) => setState(() {
-                        _tool = tool;
-                        _compare = false;
-                      }),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+          child: Container(
+            height: 58,
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+            ),
+            child: Row(
+              children: [
+                for (final (tool, label, icon) in const [
+                  (_PhotoTool.crop, 'Recortar', Icons.crop_rounded),
+                  (_PhotoTool.filters, 'Filtros', Icons.auto_awesome_rounded),
+                  (_PhotoTool.adjust, 'Ajustar', Icons.tune_rounded),
+                ])
+                  Expanded(
+                    child: _editorToolButton(
+                      tool: tool,
+                      label: label,
+                      icon: icon,
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
         if (_tool == _PhotoTool.crop) ...[
@@ -677,6 +678,49 @@ class _RochyPhotoCropBodyState extends ConsumerState<_RochyPhotoCropBody> {
           ]),
         ],
       ]),
+    );
+  }
+
+  Widget _editorToolButton({
+    required _PhotoTool tool,
+    required String label,
+    required IconData icon,
+  }) {
+    final selected = _tool == tool;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() {
+          _tool = tool;
+          _compare = false;
+        }),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          decoration: BoxDecoration(
+            color: selected ? widget.theme.terracotta : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 18, color: Colors.white.withValues(alpha: .94)),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Color(0xFFFAF7F2),
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
