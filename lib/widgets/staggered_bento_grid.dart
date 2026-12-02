@@ -357,6 +357,9 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
   final _interactionLock = BentoInteractionLock();
   String? _resizingNodeId;
   String? _draggingNodeId;
+  List<BentoNode>? _dragPreviewNodes;
+  List<String>? _dragOriginalOrderIds;
+  String? _lastDragOverTargetId;
   String? _holdPreviewNodeId;
 
   @override
@@ -446,9 +449,41 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
   }
 
   void _handleDropReorder(String draggedId, String targetId) {
-    if (draggedId == targetId) return;
+    if (_dragPreviewNodes == null || draggedId == targetId) return;
     HapticFeedback.selectionClick();
-    ref.read(bentoCanvasProvider.notifier).reorderNode(draggedId, targetId);
+    setState(() => _dragPreviewNodes = null);
+  }
+
+  void _handleDragOverReorder(String draggedId, String targetId) {
+    if (draggedId == targetId) return;
+    if (_lastDragOverTargetId == targetId) return;
+    _lastDragOverTargetId = targetId;
+    final preview = _dragPreviewNodes;
+    if (preview == null) return;
+    final fromIndex = preview.indexWhere((node) => node.id == draggedId);
+    final toIndex = preview.indexWhere((node) => node.id == targetId);
+    if (fromIndex == -1 || toIndex == -1 || fromIndex == toIndex) return;
+    final next = List<BentoNode>.of(preview);
+    next.insert(toIndex, next.removeAt(fromIndex));
+    setState(() => _dragPreviewNodes = next);
+  }
+
+  void _finishDrag() {
+    final preview = _dragPreviewNodes;
+    if (preview != null) {
+      ref.read(bentoCanvasProvider.notifier).reorderNodesByIds(
+            preview.map((node) => node.id).toList(),
+          );
+    }
+    if (mounted) {
+      setState(() {
+        _dragPreviewNodes = null;
+        _lastDragOverTargetId = null;
+        _holdPreviewNodeId = null;
+        _draggingNodeId = null;
+        _dragOriginalOrderIds = null;
+      });
+    }
   }
 
   Future<void> _openPartnerReplyDialog(
@@ -557,8 +592,9 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
     final theme = ref.watch(activeRochyThemeProvider);
     final selectedId = canvas.selectedNodeId;
     final activeWidgetId = canvas.activeWidgetId;
+    final visibleNodes = _dragPreviewNodes ?? widget.nodes;
     final hasValidActiveWidget = activeWidgetId != null &&
-        widget.nodes.any((n) => n.id == activeWidgetId);
+        visibleNodes.any((n) => n.id == activeWidgetId);
 
     // Los hilos de conexión (y el halo de nodos vinculados) solo aparecen al
     // pulsar "Conectar" o "Iluminar conexiones"; nunca al mantener presionada
@@ -576,7 +612,7 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
     return LayoutBuilder(
       builder: (context, constraints) {
         final totalWidth = constraints.maxWidth;
-        final layout = _computeLayout(widget.nodes, totalWidth);
+        final layout = _computeLayout(visibleNodes, totalWidth);
 
         final originCenter = showConnections && selectedId != null
             ? layout.rects[selectedId]?.center
@@ -593,7 +629,7 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
 
         BentoNode? menuNode;
         if (effectiveMenuNodeId != null) {
-          for (final n in widget.nodes) {
+          for (final n in visibleNodes) {
             if (n.id == effectiveMenuNodeId) {
               menuNode = n;
               break;
@@ -616,9 +652,9 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
           child: Stack(
             clipBehavior: Clip.none,
             children: <Widget>[
-              for (var i = 0; i < widget.nodes.length; i++)
+              for (var i = 0; i < visibleNodes.length; i++)
                 () {
-                  final node = widget.nodes[i];
+                  final node = visibleNodes[i];
                   final rect = layout.rects[node.id]!;
                   final isDraggingThis = _draggingNodeId == node.id;
                   final isLockedSurprise =
@@ -711,7 +747,7 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
                     child: _StaggeredSpringEntrance(
                       controller: _entranceController,
                       index: i,
-                      totalCount: widget.nodes.length,
+                      totalCount: visibleNodes.length,
                       child: _BentoWidgetSlot(
                         key: ValueKey('bento_slot_${node.id}'),
                         interactionLock: _interactionLock,
@@ -739,6 +775,12 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
                         onHoldStarted: () {
                           setState(() {
                             _holdPreviewNodeId = node.id;
+                            _dragPreviewNodes =
+                                List<BentoNode>.of(widget.nodes);
+                            _dragOriginalOrderIds = widget.nodes
+                                .map((node) => node.id)
+                                .toList(growable: false);
+                            _lastDragOverTargetId = null;
                           });
                         },
                         onMoveStarted: () {
@@ -749,16 +791,32 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
                           setState(() {
                             _holdPreviewNodeId = null;
                             _draggingNodeId = node.id;
+                            _dragPreviewNodes ??=
+                                List<BentoNode>.of(widget.nodes);
+                            _lastDragOverTargetId = null;
                           });
                         },
-                        onDragEnded: () {
+                        onDragEnded: (_) => _finishDrag(),
+                        onDragCanceled: () {
                           if (mounted) {
+                            final original = _dragOriginalOrderIds;
+                            if (original != null) {
+                              ref
+                                  .read(bentoCanvasProvider.notifier)
+                                  .reorderNodesByIds(original);
+                            }
                             setState(() {
+                              _dragPreviewNodes = null;
+                              _lastDragOverTargetId = null;
                               _holdPreviewNodeId = null;
                               _draggingNodeId = null;
+                              _dragOriginalOrderIds = null;
                             });
                           }
                         },
+                        onDragOverTarget: (draggedId) =>
+                            _handleDragOverReorder(draggedId, node.id),
+                        onDragLeaveTarget: () {},
                         onDropTarget: (draggedId) =>
                             _handleDropReorder(draggedId, node.id),
                         onDelete: () => _deleteWithUndo(context, node),
@@ -886,6 +944,9 @@ class _BentoWidgetSlot extends ConsumerStatefulWidget {
     required this.onHoldStarted,
     required this.onMoveStarted,
     required this.onDragEnded,
+    required this.onDragCanceled,
+    required this.onDragOverTarget,
+    required this.onDragLeaveTarget,
     required this.onDropTarget,
     required this.onDelete,
     required this.child,
@@ -908,7 +969,10 @@ class _BentoWidgetSlot extends ConsumerStatefulWidget {
   final RochyThemeData theme;
   final VoidCallback onHoldStarted;
   final VoidCallback onMoveStarted;
-  final VoidCallback onDragEnded;
+  final ValueChanged<bool> onDragEnded;
+  final VoidCallback onDragCanceled;
+  final ValueChanged<String> onDragOverTarget;
+  final VoidCallback onDragLeaveTarget;
   final ValueChanged<String> onDropTarget;
   final VoidCallback onDelete;
   final Widget child;
@@ -1130,13 +1194,18 @@ class _BentoWidgetSlotState extends ConsumerState<_BentoWidgetSlot> {
             widget.onMoveStarted();
           }
         },
-        onDragEnd: (_) {
+        onDragEnd: (details) {
           final moved = _isMovingNotifier.value;
           _isMovingNotifier.value = false;
-          widget.onDragEnded();
-          if (!moved) {
-            ref.read(bentoCanvasProvider.notifier).activateWidget(node.id);
-          }
+          Future<void>.microtask(() {
+            widget.onDragEnded(details.wasAccepted);
+            if (!moved) {
+              ref.read(bentoCanvasProvider.notifier).activateWidget(node.id);
+            }
+          });
+        },
+        onDraggableCanceled: (_, __) {
+          _isMovingNotifier.value = false;
         },
         feedback: ValueListenableBuilder<bool>(
           valueListenable: _isMovingNotifier,
@@ -1155,6 +1224,8 @@ class _BentoWidgetSlotState extends ConsumerState<_BentoWidgetSlot> {
 
     return DragTarget<String>(
       onWillAcceptWithDetails: (details) => details.data != node.id,
+      onMove: (details) => widget.onDragOverTarget(details.data),
+      onLeave: (_) => widget.onDragLeaveTarget(),
       onAcceptWithDetails: (details) => widget.onDropTarget(details.data),
       builder: (context, candidateData, rejectedData) {
         // Manijas de tamaño FUERA del Draggable y estrictamente dentro de la tarjeta

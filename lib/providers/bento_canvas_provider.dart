@@ -1764,6 +1764,31 @@ class BentoCanvasNotifier extends Notifier<BentoCanvasState> {
     _moveNodeAt(fromIndex, toIndex);
   }
 
+  /// Persists a temporary drag preview as one atomic order update.
+  void reorderNodesByIds(List<String> orderedIds) {
+    if (orderedIds.isEmpty) return;
+    _replaceActiveNotebook((book) {
+      final byId = <String, BentoNode>{
+        for (final node in book.nodes) node.id: node,
+      };
+      final ordered = <BentoNode>[
+        for (final id in orderedIds)
+          if (byId[id] != null) byId[id]!,
+      ];
+      for (final node in book.nodes) {
+        if (!ordered.any((candidate) => candidate.id == node.id)) {
+          ordered.add(node);
+        }
+      }
+      final now = DateTime.now().toUtc();
+      final previous = book.orderUpdatedAt;
+      final changedAt = previous == null || now.isAfter(previous)
+          ? now
+          : previous.add(const Duration(milliseconds: 1));
+      return book.copyWith(nodes: ordered, orderUpdatedAt: changedAt);
+    });
+  }
+
   void _moveNodeAt(int fromIndex, int toIndex) {
     _replaceActiveNotebook((book) {
       final nodes = List<BentoNode>.of(book.nodes);

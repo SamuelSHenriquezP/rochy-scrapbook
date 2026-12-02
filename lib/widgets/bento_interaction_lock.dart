@@ -28,6 +28,7 @@ class ExclusiveBentoDraggable<T extends Object> extends LongPressDraggable<T> {
     super.onDragStarted,
     super.onDragUpdate,
     super.onDragEnd,
+    super.onDraggableCanceled,
   }) : super(
           delay: const Duration(milliseconds: 260),
           maxSimultaneousDrags: 1,

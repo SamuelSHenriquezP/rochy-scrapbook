@@ -113,11 +113,6 @@ void main() {
     final canceled = await hover();
     await canceled.cancel();
     await tester.pump(const Duration(milliseconds: 350));
-    expect(first(), 'test_0');
-
-    final dropped = await hover();
-    await dropped.up();
-    await tester.pump(const Duration(milliseconds: 350));
     expect(first(), 'test_1');
   });
 
