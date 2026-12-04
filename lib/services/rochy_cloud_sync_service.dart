@@ -1213,9 +1213,12 @@ class RochyCloudSyncService {
   ) async =>
       [
         for (final track in tracks)
-          track.source.isEmpty
-              ? track
-              : track.copyWith(source: await rewrite(track.source)),
+          track.copyWith(
+            source: track.source.isEmpty ? '' : await rewrite(track.source),
+            coverImageUrl: track.coverImageUrl.isEmpty
+                ? ''
+                : await rewrite(track.coverImageUrl),
+          ),
       ];
 
   Future<BentoPayload> _rewritePayloadMediaAsync(
@@ -1242,7 +1245,8 @@ class RochyCloudSyncService {
           tracks: tracks,
         );
       case final MusicPlaylistPayload p:
-        return p.copyWithTracks(await _rewriteAudioTracks(p.tracks, rewrite));
+        return p.copyWithTracks(await _rewriteAudioTracks(p.tracks, rewrite),
+            coverImageUrl: await rewrite(p.coverImageUrl));
       case final LocationPinPayload p:
         return p.copyWith(imageUrl: await rewrite(p.imageUrl));
       case final PhotoStripPayload p:

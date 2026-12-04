@@ -11,6 +11,7 @@ import '../models/bento_node.dart';
 import '../providers/bento_canvas_provider.dart';
 import '../services/rochy_protected_media.dart';
 import '../theme/rochy_theme.dart';
+import 'playlist_record.dart';
 
 final rochyPlaylistAudioPlayerProvider =
     Provider<AudioPlayer Function()>((ref) => AudioPlayer.new);
@@ -32,6 +33,8 @@ Future<void> showAudioPlaylistSheet(
   required bool autoAdvance,
   required RochyThemeData theme,
   bool songList = false,
+  String coverImageUrl = '',
+  int initialSongIndex = 0,
 }) =>
     showModalBottomSheet<void>(
       context: context,
@@ -39,7 +42,7 @@ Future<void> showAudioPlaylistSheet(
       useSafeArea: true,
       showDragHandle: true,
       builder: (context) => SizedBox(
-        height: MediaQuery.sizeOf(context).height * .72,
+        height: MediaQuery.sizeOf(context).height * (songList ? .84 : .72),
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           children: [
@@ -54,6 +57,8 @@ Future<void> showAudioPlaylistSheet(
               theme: theme,
               autoAdvance: autoAdvance,
               songList: songList,
+              recordCover: songList ? coverImageUrl : null,
+              initialSongIndex: initialSongIndex,
             ),
           ],
         ),
@@ -72,6 +77,8 @@ class AudioPlaylistPlayer extends ConsumerStatefulWidget {
     this.onRemove,
     this.onTrim,
     this.songList = false,
+    this.recordCover,
+    this.initialSongIndex = 0,
   });
 
   final List<RochyAudioTrack> tracks;
@@ -83,6 +90,8 @@ class AudioPlaylistPlayer extends ConsumerStatefulWidget {
   final ValueChanged<int>? onRemove;
   final ValueChanged<RochyAudioTrack>? onTrim;
   final bool songList;
+  final String? recordCover;
+  final int initialSongIndex;
 
   @override
   ConsumerState<AudioPlaylistPlayer> createState() =>
@@ -103,6 +112,7 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
   _PlaylistRepeat _repeat = _PlaylistRepeat.off;
   String? _resumeKey;
   bool _sourceReady = false;
+  late int _previewIndex = widget.initialSongIndex;
 
   int get _selectedIndex =>
       widget.tracks.indexWhere((track) => track.id == _selected?.id);
@@ -425,9 +435,9 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
       child: StreamBuilder<PlayerState>(
         stream: _player?.playerStateStream,
         initialData: _player?.playerState,
-        builder: (context, snapshot) {
+        builder: (context, _) {
           final current = _selectedIndex;
-          final playing = (snapshot.data?.playing ?? false) && !_finished;
+          final playing = (_player?.playing ?? false) && !_finished;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -438,6 +448,8 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
                   child: Text(_error!,
                       style: TextStyle(color: widget.theme.terracotta)),
                 ),
+              if (widget.recordCover != null && widget.tracks.isNotEmpty)
+                _recordStage(current, playing),
               if (widget.songList &&
                   widget.tracks.any((track) => track.source.isNotEmpty))
                 Wrap(spacing: 8, children: [
@@ -486,6 +498,92 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
           );
         },
       ),
+    );
+  }
+
+  Widget _recordStage(int current, bool playing) {
+    final active = current >= 0;
+    final index =
+        active ? current : _previewIndex.clamp(0, widget.tracks.length - 1);
+    final track = widget.tracks[index];
+    final cover =
+        track.coverImageUrl.isEmpty ? widget.recordCover! : track.coverImageUrl;
+    final title = track.title.isEmpty ? 'Canción ${index + 1}' : track.title;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 420);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12, top: 8),
+      padding: const EdgeInsets.fromLTRB(8, 18, 8, 14),
+      decoration: BoxDecoration(
+        color: widget.theme.brandAccent.withValues(alpha: .09),
+        border: Border.all(color: widget.theme.borderTint),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            if (!active)
+              IconButton(
+                tooltip: 'Ver canción anterior',
+                onPressed: widget.tracks.length < 2
+                    ? null
+                    : () => setState(() =>
+                        _previewIndex = (index - 1) % widget.tracks.length),
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
+            AnimatedSwitcher(
+              duration: duration,
+              transitionBuilder: playlistTrackTransition,
+              child: PlaylistRecord(
+                key: ValueKey((track.id, cover)),
+                size: 122,
+                accent: widget.theme.brandAccent,
+                coverImageUrl: cover,
+                spinning: active && playing && !_loading,
+              ),
+            ),
+            if (!active)
+              IconButton(
+                tooltip: 'Ver canción siguiente',
+                onPressed: widget.tracks.length < 2
+                    ? null
+                    : () => setState(() =>
+                        _previewIndex = (index + 1) % widget.tracks.length),
+                icon: const Icon(Icons.chevron_right_rounded),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        AnimatedSwitcher(
+          duration: duration,
+          transitionBuilder: playlistTrackTransition,
+          child: Column(key: ValueKey(track.id), children: [
+            Text(title,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: RochyTypography.cardSerifTitle(widget.theme.inkPrimary,
+                    fontSize: 21)),
+            if (track.artist.isNotEmpty)
+              Text(track.artist,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+          ]),
+        ),
+        if (track.source.isNotEmpty)
+          IconButton.filled(
+            tooltip:
+                active && playing ? 'Pausar canción' : 'Reproducir canción',
+            onPressed:
+                widget.enabled && !_loading ? () => _toggle(track) : null,
+            icon: Icon(active && playing
+                ? Icons.pause_rounded
+                : Icons.play_arrow_rounded),
+          ),
+      ]),
     );
   }
 
@@ -605,7 +703,13 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
     ].join(' · ');
     return ListTile(
       key: ValueKey(track.id),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      contentPadding: EdgeInsets.symmetric(horizontal: widget.songList ? 8 : 4),
+      shape: widget.songList
+          ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))
+          : null,
+      tileColor: widget.songList
+          ? widget.theme.brandAccent.withValues(alpha: .045)
+          : null,
       selected: selected,
       selectedTileColor: widget.theme.brandAccent.withValues(alpha: .10),
       leading: !playable && widget.songList

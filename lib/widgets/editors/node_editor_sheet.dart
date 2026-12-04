@@ -14,6 +14,7 @@ import '../../theme/rochy_theme.dart';
 import '../bento_size_picker.dart';
 import '../audio_playlist_player.dart';
 import '../editorial_image.dart';
+import '../playlist_record.dart';
 import '../cards/bento_card_shell.dart' show BentoRelationHighlight;
 import '../cards/photo_strip_card_widget.dart'
     show PhotoStripCardWidget, PhotoStripTile;
@@ -525,6 +526,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         case final MusicPlaylistPayload p:
           t = p.title;
           sec = p.subtitle;
+          media = p.coverImageUrl;
           _audioTracks = List.of(p.tracks);
           _autoAdvanceAudio = p.playContinuously;
         case final CheckListPayload p:
@@ -1021,6 +1023,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       BentoNodeType.musicPlaylist => MusicPlaylistPayload(
           title: t,
           subtitle: sec,
+          coverImageUrl: media,
           tracks: List.of(_audioTracks),
           playContinuously: _autoAdvanceAudio,
         ),
@@ -2168,8 +2171,13 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   }
 
   Future<void> _editMusicSong([RochyAudioTrack? song]) async {
-    final edited =
-        await showMusicSongEditor(context, _audioRecordingService, song: song);
+    final edited = await showMusicSongEditor(
+      context,
+      _audioRecordingService,
+      song: song,
+      theme: widget.theme,
+      pickCover: () => _pickAndCropCompressedPhoto(ImageSource.gallery),
+    );
     if (!mounted || edited == null) return;
     setState(() {
       final index = _audioTracks.indexWhere((track) => track.id == edited.id);
@@ -3481,6 +3489,48 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
 
       case BentoNodeType.musicPlaylist:
         return [
+          Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: theme.ivorySurface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: theme.borderTint),
+            ),
+            child: Row(children: [
+              PlaylistRecord(
+                size: 76,
+                accent: theme.brandAccent,
+                coverImageUrl: _mediaLinkCtrl.text.trim(),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Portada de la playlist',
+                        style: RochyTypography.sansTitle(theme.inkPrimary)),
+                    TextButton(
+                      onPressed: () async {
+                        final path = await _pickAndCropCompressedPhoto(
+                            ImageSource.gallery);
+                        if (mounted && path != null) _mediaLinkCtrl.text = path;
+                      },
+                      child: Text(_mediaLinkCtrl.text.isEmpty
+                          ? 'Elegir imagen'
+                          : 'Cambiar imagen'),
+                    ),
+                  ],
+                ),
+              ),
+              if (_mediaLinkCtrl.text.isNotEmpty)
+                IconButton(
+                  tooltip: 'Quitar portada',
+                  onPressed: _mediaLinkCtrl.clear,
+                  icon: const Icon(Icons.hide_image_outlined),
+                ),
+            ]),
+          ),
           _field('Nombre de la playlist', _titleCtrl, 'Ej. Música que le gusta',
               theme),
           _field('Sobre esta lista (opcional)', _secondaryCtrl,
@@ -3496,14 +3546,14 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                 () => _audioTracks.insert(to, _audioTracks.removeAt(from))),
             onRemove: (index) => setState(() => _audioTracks.removeAt(index)),
           ),
-          OutlinedButton.icon(
+          FilledButton.tonalIcon(
             onPressed: _editMusicSong,
             icon: const Icon(Icons.add_rounded),
             label: const Text('Añadir canción'),
           ),
           if (_audioTracks.where((track) => track.source.isNotEmpty).length > 1)
             _editorialSwitchTile(
-              title: 'Pasar al siguiente audio automáticamente',
+              title: 'Reproducir la siguiente canción automáticamente',
               value: _autoAdvanceAudio,
               theme: theme,
               onChanged: (value) => setState(() => _autoAdvanceAudio = value),

@@ -681,10 +681,11 @@ class RochyBackupService {
         ),
       final MusicPlaylistPayload p => p.copyWithTracks([
           for (final track in p.tracks)
-            track.source.isEmpty
-                ? track
-                : track.copyWith(source: rewrite(track.source)),
-        ]),
+            track.copyWith(
+              source: rewrite(track.source),
+              coverImageUrl: rewrite(track.coverImageUrl),
+            ),
+        ], coverImageUrl: rewrite(p.coverImageUrl)),
       final LocationPinPayload p => p.copyWith(imageUrl: rewrite(p.imageUrl)),
       final PhotoStripPayload p => p.copyWith(
           imageUrls: p.imageUrls.map(rewrite).toList(growable: false),

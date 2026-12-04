@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,9 +8,10 @@ import '../../models/bento_node.dart';
 import '../../providers/bento_canvas_provider.dart';
 import '../../theme/rochy_theme.dart';
 import '../audio_playlist_player.dart';
+import '../playlist_record.dart';
 import 'bento_card_shell.dart';
 
-class MusicPlaylistCardWidget extends ConsumerWidget {
+class MusicPlaylistCardWidget extends ConsumerStatefulWidget {
   const MusicPlaylistCardWidget({
     super.key,
     required this.node,
@@ -24,18 +28,66 @@ class MusicPlaylistCardWidget extends ConsumerWidget {
   final bool showPaperGrain;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final title =
-        payload.title.isEmpty ? 'Playlist de canciones' : payload.title;
+  ConsumerState<MusicPlaylistCardWidget> createState() =>
+      _MusicPlaylistCardState();
+}
+
+class _MusicPlaylistCardState extends ConsumerState<MusicPlaylistCardWidget> {
+  Timer? _carousel;
+  int _index = 0;
+  bool _showcaseEnabled = true;
+
+  void _scheduleCarousel() {
+    _carousel?.cancel();
+    if (!_showcaseEnabled || widget.payload.tracks.length < 2) return;
+    _carousel = Timer.periodic(const Duration(seconds: 6), (_) {
+      setState(() => _index = (_index + 1) % widget.payload.tracks.length);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _showcaseEnabled = TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
+    _scheduleCarousel();
+  }
+
+  @override
+  void didUpdateWidget(covariant MusicPlaylistCardWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final count = widget.payload.tracks.length;
+    if (_index >= count) _index = 0;
+    if (count != oldWidget.payload.tracks.length) _scheduleCarousel();
+  }
+
+  @override
+  void dispose() {
+    _carousel?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final payload = widget.payload;
+    final theme = widget.theme;
+    final node = widget.node;
+    final title = payload.title.isEmpty ? 'Playlist' : payload.title;
     final ink = theme.resolveNodePrimaryInk(node);
     final secondary = theme.resolveNodeSecondaryInk(node);
     final count = payload.tracks.length;
+    final song = count == 0 ? null : payload.tracks[_index];
+    final cover = song?.coverImageUrl ?? '';
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 420);
     return BentoCardShell(
       node: node,
       theme: theme,
       backgroundColor: theme.resolveNodeBackground(node),
-      relationHighlight: relationHighlight,
-      showPaperGrain: showPaperGrain,
+      relationHighlight: widget.relationHighlight,
+      showPaperGrain: widget.showPaperGrain,
       padding: const EdgeInsets.all(11),
       onTap: count == 0
           ? null
@@ -47,71 +99,91 @@ class MusicPlaylistCardWidget extends ConsumerWidget {
                 autoAdvance: payload.playContinuously,
                 theme: theme,
                 songList: true,
+                coverImageUrl: payload.coverImageUrl,
+                initialSongIndex: _index,
               ),
       onLongPress: () =>
           ref.read(bentoCanvasProvider.notifier).toggleNodeFocus(node.id),
       child: LayoutBuilder(builder: (context, box) {
-        final header = Row(
-          children: [
-            Icon(Icons.queue_music_rounded, size: 22, color: ink),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  BentoAlignedText(
-                    title,
-                    node: node,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: RochyTypography.resolveCardTitle(
-                      node.fontStyle,
-                      ink,
-                      fontSize: 14 * node.titleScale,
-                      fontWeight:
-                          node.isTitleBold ? FontWeight.w700 : FontWeight.w500,
-                    ),
-                  ),
-                  Text(count == 1 ? '1 canción' : '$count canciones',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: RochyTypography.metadata(secondary, fontSize: 10)),
-                ],
-              ),
+        final stacked =
+            box.maxHeight >= 180 && box.maxWidth < box.maxHeight * 1.35;
+        final diskSize = stacked
+            ? math.min(box.maxWidth * .76, box.maxHeight * .53)
+            : math.min(96.0, math.min(box.maxWidth * .33, box.maxHeight));
+        final record = AnimatedSwitcher(
+          duration: duration,
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: RotationTransition(
+              turns: Tween(begin: -.13, end: 0.0).animate(animation),
+              child: child,
             ),
-          ],
+          ),
+          child: PlaylistRecord(
+            key: ValueKey((song?.id, cover, payload.coverImageUrl)),
+            size: diskSize,
+            accent: theme.brandAccent,
+            coverImageUrl: cover.isEmpty ? payload.coverImageUrl : cover,
+          ),
         );
-        if (box.maxHeight < 82 || count == 0) return Center(child: header);
-        return Column(
+        final labels = Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            header,
-            const SizedBox(height: 6),
-            Expanded(
-              child: ClipRect(
-                child: ListView(
-                  physics: const NeverScrollableScrollPhysics(),
-                  padding: EdgeInsets.zero,
+            BentoAlignedText(
+              title,
+              node: node,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: RochyTypography.resolveCardTitle(node.fontStyle, ink,
+                  fontSize: (16 * node.titleScale).clamp(11.0, 19.0),
+                  fontWeight:
+                      node.isTitleBold ? FontWeight.w700 : FontWeight.w500),
+            ),
+            if (box.maxHeight >= 44)
+              AnimatedSwitcher(
+                duration: duration,
+                transitionBuilder: playlistTrackTransition,
+                layoutBuilder: (current, previous) => Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [...previous, if (current != null) current],
+                ),
+                child: Column(
+                  key: ValueKey(song?.id),
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final song in payload.tracks.take(3))
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 3),
-                        child: Text(
-                          [song.title, if (song.artist.isNotEmpty) song.artist]
-                              .join(' · '),
-                          style:
-                              RochyTypography.sansBody(secondary, fontSize: 11),
+                    Text(song?.title ?? 'Sin canciones',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            RochyTypography.sansBody(secondary, fontSize: 11)),
+                    if (box.maxHeight >= 78 &&
+                        (song?.artist.isNotEmpty ?? false))
+                      Text(song!.artist,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
+                          style: RochyTypography.metadata(secondary,
+                              fontSize: 10)),
                   ],
                 ),
               ),
-            ),
           ],
         );
+        return stacked
+            ? Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  record,
+                  const SizedBox(height: 10),
+                  Flexible(child: labels),
+                ],
+              )
+            : Row(children: [
+                record,
+                const SizedBox(width: 8),
+                Expanded(child: labels),
+              ]);
       }),
     );
   }

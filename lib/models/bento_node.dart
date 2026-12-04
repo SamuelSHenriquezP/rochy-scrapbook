@@ -1202,6 +1202,7 @@ class RochyAudioTrack {
     this.artist = '',
     this.link = '',
     this.note = '',
+    this.coverImageUrl = '',
     this.isSpecial = false,
     this.clipStartMs = 0,
     this.clipEndMs,
@@ -1214,6 +1215,7 @@ class RochyAudioTrack {
   final String artist;
   final String link;
   final String note;
+  final String coverImageUrl;
   final bool isSpecial;
   final int clipStartMs;
   final int? clipEndMs;
@@ -1232,6 +1234,7 @@ class RochyAudioTrack {
   RochyAudioTrack copyWith({
     String? title,
     String? source,
+    String? coverImageUrl,
     int? clipStartMs,
     int? clipEndMs,
     bool clearClip = false,
@@ -1244,6 +1247,7 @@ class RochyAudioTrack {
         artist: artist,
         link: link,
         note: note,
+        coverImageUrl: coverImageUrl ?? this.coverImageUrl,
         isSpecial: isSpecial,
         clipStartMs: clearClip ? 0 : (clipStartMs ?? this.clipStartMs),
         clipEndMs: clearClip ? null : (clipEndMs ?? this.clipEndMs),
@@ -1257,6 +1261,7 @@ class RochyAudioTrack {
         if (artist.isNotEmpty) 'artist': artist,
         if (link.isNotEmpty) 'link': link,
         if (note.isNotEmpty) 'note': note,
+        if (coverImageUrl.isNotEmpty) 'coverImageUrl': coverImageUrl,
         if (isSpecial) 'isSpecial': true,
         if (clipStartMs > 0) 'clipStartMs': clipStartMs,
         if (clipEndMs != null) 'clipEndMs': clipEndMs,
@@ -1271,6 +1276,7 @@ class RochyAudioTrack {
         artist: json['artist'] as String? ?? '',
         link: json['link'] as String? ?? '',
         note: json['note'] as String? ?? '',
+        coverImageUrl: json['coverImageUrl'] as String? ?? '',
         isSpecial: json['isSpecial'] == true,
         clipStartMs: (json['clipStartMs'] as int? ?? 0).clamp(0, 86400000),
         clipEndMs: (json['clipEndMs'] as int?)?.clamp(0, 86400000),
@@ -1282,19 +1288,23 @@ class MusicPlaylistPayload extends BentoPayload {
   const MusicPlaylistPayload({
     required this.title,
     this.subtitle = '',
+    this.coverImageUrl = '',
     this.tracks = const [],
     this.playContinuously = true,
   });
 
   final String title;
   final String subtitle;
+  final String coverImageUrl;
   final List<RochyAudioTrack> tracks;
   final bool playContinuously;
 
-  MusicPlaylistPayload copyWithTracks(List<RochyAudioTrack> tracks) =>
+  MusicPlaylistPayload copyWithTracks(List<RochyAudioTrack> tracks,
+          {String? coverImageUrl}) =>
       MusicPlaylistPayload(
         title: title,
         subtitle: subtitle,
+        coverImageUrl: coverImageUrl ?? this.coverImageUrl,
         tracks: tracks,
         playContinuously: playContinuously,
       );
@@ -1306,6 +1316,7 @@ class MusicPlaylistPayload extends BentoPayload {
         // Earlier versions display unknown modules as a text card.
         'quoteText': title.isEmpty ? 'Playlist de canciones' : title,
         'contextLabel': subtitle,
+        if (coverImageUrl.isNotEmpty) 'coverImageUrl': coverImageUrl,
         'tracks': tracks.map((track) => track.toJson()).toList(),
         if (!playContinuously) 'playContinuously': false,
       };
@@ -1314,6 +1325,7 @@ class MusicPlaylistPayload extends BentoPayload {
       MusicPlaylistPayload(
         title: json['title'] as String? ?? '',
         subtitle: json['subtitle'] as String? ?? '',
+        coverImageUrl: json['coverImageUrl'] as String? ?? '',
         tracks: _readAudioTracks(json['tracks']),
         playContinuously: json['playContinuously'] != false,
       );
