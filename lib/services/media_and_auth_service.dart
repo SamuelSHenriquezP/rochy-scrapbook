@@ -186,6 +186,19 @@ class MediaAndAuthService {
     }
   }
 
+  /// Reads the microphone level on a 0–1 display scale.
+  Future<double?> readVoiceRecordingLevel() async {
+    try {
+      final amplitude = await _recorder?.getAmplitude();
+      final db = amplitude?.current;
+      if (db == null || !db.isFinite) return null;
+      return ((db + 60) / 60).clamp(0.0, 1.0);
+    } catch (_) {
+      // Some recording backends do not expose a microphone level.
+      return null;
+    }
+  }
+
   /// Detiene la grabación activa y devuelve la ruta local del archivo de audio.
   Future<String?> stopVoiceRecording() async {
     try {

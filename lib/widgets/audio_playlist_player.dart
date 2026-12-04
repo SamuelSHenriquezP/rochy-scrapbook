@@ -12,6 +12,7 @@ import '../providers/bento_canvas_provider.dart';
 import '../services/rochy_protected_media.dart';
 import '../theme/rochy_theme.dart';
 import 'playlist_record.dart';
+import 'waveform_painter.dart';
 
 final rochyPlaylistAudioPlayerProvider =
     Provider<AudioPlayer Function()>((ref) => AudioPlayer.new);
@@ -79,6 +80,7 @@ class AudioPlaylistPlayer extends ConsumerStatefulWidget {
     this.songList = false,
     this.recordCover,
     this.initialSongIndex = 0,
+    this.latestTakeId,
   });
 
   final List<RochyAudioTrack> tracks;
@@ -92,6 +94,7 @@ class AudioPlaylistPlayer extends ConsumerStatefulWidget {
   final bool songList;
   final String? recordCover;
   final int initialSongIndex;
+  final String? latestTakeId;
 
   @override
   ConsumerState<AudioPlaylistPlayer> createState() =>
@@ -589,11 +592,12 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
 
   Widget _transport(int index) {
     final player = _player!;
+    final track = widget.tracks[index];
     final previous = _adjacentAudio(index, -1);
     final canGoNext = _adjacentAudio(index, 1) != null ||
         _repeat == _PlaylistRepeat.list ||
         (_shuffle && _adjacentAudio(index, -1) != null);
-    return StreamBuilder<Duration?>(
+    final controls = StreamBuilder<Duration?>(
       stream: player.durationStream,
       builder: (context, duration) => StreamBuilder<Duration>(
         stream: player.positionStream,
@@ -604,15 +608,28 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
           final position = current.inMilliseconds.clamp(0, max);
           return Column(
             children: [
-              Slider(
-                value: position.toDouble(),
-                max: max > 0 ? max.toDouble() : 1,
-                onChanged: max > 0
-                    ? (value) => _seek(Duration(milliseconds: value.round()))
-                    : null,
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              if (track.waveformSamples.isNotEmpty && max > 0)
+                _WaveformSeekBar(
+                  key: ValueKey((track.id, track.clipStartMs, track.clipEndMs)),
+                  samples: _visibleWaveform(track),
+                  position: position,
+                  duration: max,
+                  theme: widget.theme,
+                  onSeek: _seek,
+                )
+              else
+                Slider(
+                  value: position.toDouble(),
+                  max: max > 0 ? max.toDouble() : 1,
+                  onChanged: max > 0
+                      ? (value) => _seek(Duration(milliseconds: value.round()))
+                      : null,
+                ),
+              Text('${formatAudioTime(current)} / ${formatAudioTime(total)}',
+                  style: RochyTypography.metadata(widget.theme.inkSecondary)),
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   IconButton(
                     tooltip: 'Audio anterior',
@@ -630,8 +647,16 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
                           : () => _seek(Duration(
                               milliseconds: (position - 10000).clamp(0, max))),
                     ),
-                  Text(
-                      '${formatAudioTime(current)} / ${formatAudioTime(total)}'),
+                  if (!widget.songList)
+                    IconButton.filledTonal(
+                      tooltip: player.playing && !_finished
+                          ? 'Pausar reproducción'
+                          : 'Continuar reproducción',
+                      onPressed: () => _toggle(track),
+                      icon: Icon(player.playing && !_finished
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded),
+                    ),
                   if (!widget.songList)
                     IconButton(
                       tooltip: 'Adelantar 10 segundos',
@@ -678,6 +703,32 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
         },
       ),
     );
+    if (widget.songList) return controls;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: widget.theme.brandAccent.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: controls,
+    );
+  }
+
+  List<double> _visibleWaveform(RochyAudioTrack track) {
+    final samples = track.waveformSamples;
+    final originalMs = max(track.durationSeconds * 1000, track.clipEndMs ?? 0);
+    if (originalMs <= 0 ||
+        (track.clipStartMs == 0 && track.clipEndMs == null)) {
+      return samples;
+    }
+    final start = (track.clipStartMs * samples.length / originalMs)
+        .floor()
+        .clamp(0, samples.length - 1);
+    final end = ((track.clipEndMs ?? originalMs) * samples.length / originalMs)
+        .ceil()
+        .clamp(start + 1, samples.length);
+    return samples.sublist(start, end);
   }
 
   Widget _trackRow(int index, bool selected, bool playing) {
@@ -685,6 +736,7 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
     final title = track.title.isEmpty ? 'Audio ${index + 1}' : track.title;
     final link = track.externalLink;
     final playable = track.source.isNotEmpty;
+    final latestTake = track.id == widget.latestTakeId;
     final linkButton = link == null
         ? null
         : IconButton(
@@ -693,6 +745,7 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
             icon: const Icon(Icons.open_in_new_rounded),
           );
     final details = [
+      if (latestTake) 'Última toma',
       if (track.artist.isNotEmpty) track.artist,
       if (track.note.isNotEmpty) track.note,
       if (track.isSpecial && widget.songList) 'Canción especial',
@@ -704,10 +757,10 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
     return ListTile(
       key: ValueKey(track.id),
       contentPadding: EdgeInsets.symmetric(horizontal: widget.songList ? 8 : 4),
-      shape: widget.songList
+      shape: widget.songList || latestTake
           ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))
           : null,
-      tileColor: widget.songList
+      tileColor: widget.songList || latestTake
           ? widget.theme.brandAccent.withValues(alpha: .045)
           : null,
       selected: selected,
@@ -765,6 +818,89 @@ class _AudioPlaylistPlayerState extends ConsumerState<AudioPlaylistPlayer> {
                 ),
             ])
           : null,
+    );
+  }
+}
+
+class _WaveformSeekBar extends StatefulWidget {
+  const _WaveformSeekBar({
+    super.key,
+    required this.samples,
+    required this.position,
+    required this.duration,
+    required this.theme,
+    required this.onSeek,
+  });
+
+  final List<double> samples;
+  final int position;
+  final int duration;
+  final RochyThemeData theme;
+  final ValueChanged<Duration> onSeek;
+
+  @override
+  State<_WaveformSeekBar> createState() => _WaveformSeekBarState();
+}
+
+class _WaveformSeekBarState extends State<_WaveformSeekBar> {
+  double? _dragPosition;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = (_dragPosition ?? widget.position.toDouble())
+        .clamp(0.0, widget.duration.toDouble());
+    return SizedBox(
+      height: 52,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(
+            left: 14,
+            right: 14,
+            top: 6,
+            bottom: 6,
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: WaveformPainter(
+                  samples: widget.samples,
+                  progress: value / widget.duration,
+                  isPlaying: false,
+                  phase: 0,
+                  activeColor: widget.theme.brandAccent,
+                  inactiveColor:
+                      widget.theme.inkSecondary.withValues(alpha: .42),
+                ),
+              ),
+            ),
+          ),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: Colors.transparent,
+              inactiveTrackColor: Colors.transparent,
+              secondaryActiveTrackColor: Colors.transparent,
+              thumbColor: widget.theme.brandAccent,
+            ),
+            child: Slider(
+              value: value,
+              max: widget.duration.toDouble(),
+              semanticFormatterCallback: (value) =>
+                  'Posición ${formatAudioTime(Duration(milliseconds: value.round()))}',
+              onChangeStart: (value) => setState(() => _dragPosition = value),
+              onChanged: (value) {
+                if (_dragPosition != null) {
+                  setState(() => _dragPosition = value);
+                } else {
+                  widget.onSeek(Duration(milliseconds: value.round()));
+                }
+              },
+              onChangeEnd: (value) {
+                setState(() => _dragPosition = null);
+                widget.onSeek(Duration(milliseconds: value.round()));
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -15,6 +15,7 @@ import '../bento_size_picker.dart';
 import '../audio_playlist_player.dart';
 import '../editorial_image.dart';
 import '../playlist_record.dart';
+import '../waveform_painter.dart';
 import '../cards/bento_card_shell.dart' show BentoRelationHighlight;
 import '../cards/photo_strip_card_widget.dart'
     show PhotoStripCardWidget, PhotoStripTile;
@@ -276,6 +277,16 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   bool _recordingPaused = false;
   Timer? _recordingClock;
   final _recordingElapsed = Stopwatch();
+  static const _meterInterval = Duration(milliseconds: 125);
+  static const _meterBars = 32;
+  final _liveRecording =
+      ValueNotifier<({Duration elapsed, List<double> levels})>(
+    (elapsed: Duration.zero, levels: const []),
+  );
+  final _recordingPeaks = <double>[];
+  int _peakBinMs = _meterInterval.inMilliseconds;
+  bool _readingRecordingLevel = false;
+  String? _latestTakeId;
   late bool _autoPlayMuted;
   double? _latitude;
   double? _longitude;
@@ -758,6 +769,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   @override
   void dispose() {
     _recordingClock?.cancel();
+    _liveRecording.dispose();
     if (_isRecordingAudio && !_audioBusy) {
       unawaited(_audioRecordingService.cancelVoiceRecording());
     }
@@ -2034,7 +2046,9 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
   bool get _isAudioPlaylist => widget.type == BentoNodeType.audioNote;
 
   void _addAudio(String path,
-      {required bool recorded, int durationSeconds = 0}) {
+      {required bool recorded,
+      int durationSeconds = 0,
+      List<double> waveformSamples = const []}) {
     if (!_isAudioPlaylist) {
       _localAudioPath = path;
       return;
@@ -2045,12 +2059,62 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
     while (titles.contains('$prefix $number')) {
       number++;
     }
-    _audioTracks.add(RochyAudioTrack(
+    final track = RochyAudioTrack(
       id: 'audio_${DateTime.now().microsecondsSinceEpoch}',
       title: '$prefix $number',
       source: path,
       durationSeconds: durationSeconds,
-    ));
+      waveformSamples: waveformSamples,
+    );
+    _audioTracks.add(track);
+    if (recorded) _latestTakeId = track.id;
+  }
+
+  Future<void> _updateRecordingMeter(Timer timer) async {
+    if (_recordingPaused || _audioBusy || !mounted) return;
+    final elapsed = _recordingElapsed.elapsed;
+    final last = _liveRecording.value;
+    _liveRecording.value = (elapsed: elapsed, levels: last.levels);
+    if (_readingRecordingLevel) return;
+    _readingRecordingLevel = true;
+    try {
+      final level = await _audioRecordingService.readVoiceRecordingLevel();
+      if (level == null ||
+          !mounted ||
+          !timer.isActive ||
+          timer != _recordingClock ||
+          _recordingPaused ||
+          _audioBusy) {
+        return;
+      }
+      var bin = elapsed.inMilliseconds ~/ _peakBinMs;
+      while (bin >= 72) {
+        // Merge adjacent peaks so the saved waveform covers the whole take.
+        for (var i = 0; i < _recordingPeaks.length; i += 2) {
+          _recordingPeaks[i ~/ 2] = i + 1 < _recordingPeaks.length
+              ? math.max(_recordingPeaks[i], _recordingPeaks[i + 1])
+              : _recordingPeaks[i];
+        }
+        _recordingPeaks.length = (_recordingPeaks.length + 1) ~/ 2;
+        _peakBinMs *= 2;
+        bin = elapsed.inMilliseconds ~/ _peakBinMs;
+      }
+      while (_recordingPeaks.length <= bin) {
+        _recordingPeaks.add(0);
+      }
+      final peak = (level * 100).round() / 100;
+      _recordingPeaks[bin] = math.max(_recordingPeaks[bin], peak);
+      final levels = last.levels;
+      _liveRecording.value = (
+        elapsed: _recordingElapsed.elapsed,
+        levels: [
+          ...levels.skip(math.max(0, levels.length - _meterBars + 1)),
+          peak,
+        ],
+      );
+    } finally {
+      _readingRecordingLevel = false;
+    }
   }
 
   Future<bool> _toggleVoiceRecord() async {
@@ -2071,7 +2135,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           if (saved) {
             _addAudio(path,
                 recorded: true,
-                durationSeconds: (elapsed.inMilliseconds / 1000).round());
+                durationSeconds: (elapsed.inMilliseconds / 1000).round(),
+                waveformSamples: List.unmodifiable(_recordingPeaks));
           }
         });
         if (!saved) _showAudioMessage('No se pudo guardar la grabación.');
@@ -2091,9 +2156,10 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       _recordingElapsed
         ..reset()
         ..start();
-      _recordingClock = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted) setState(() {});
-      });
+      _recordingPeaks.clear();
+      _peakBinMs = _meterInterval.inMilliseconds;
+      _liveRecording.value = (elapsed: Duration.zero, levels: const []);
+      _recordingClock = Timer.periodic(_meterInterval, _updateRecordingMeter);
       setState(() {
         _isRecordingAudio = true;
         _recordingPaused = false;
@@ -2120,6 +2186,10 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       }
       if (paused) {
         _recordingElapsed.stop();
+        _liveRecording.value = (
+          elapsed: _recordingElapsed.elapsed,
+          levels: _liveRecording.value.levels,
+        );
       } else {
         _recordingElapsed.start();
       }
@@ -5678,18 +5748,18 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             children: [
               Icon(
                   _isRecordingAudio
-                      ? Icons.fiber_manual_record
-                      : Icons.mic_outlined,
+                      ? (_recordingPaused
+                          ? Icons.pause_circle_outline_rounded
+                          : Icons.fiber_manual_record)
+                      : Icons.multitrack_audio_rounded,
                   color:
                       _isRecordingAudio ? theme.terracotta : theme.brandAccent),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  _isRecordingAudio
-                      ? '${_recordingPaused ? 'Grabación en pausa' : 'Grabando'} · ${formatAudioTime(_recordingElapsed.elapsed)}'
-                      : _isAudioPlaylist
-                          ? 'Lista de audios · ${tracks.length}'
-                          : 'Nota de voz',
+                  _isAudioPlaylist
+                      ? 'Lista de audios · ${tracks.length}'
+                      : 'Nota de voz',
                   style:
                       RochyTypography.sansTitle(theme.inkPrimary, fontSize: 13),
                 ),
@@ -5697,11 +5767,72 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             ],
           ),
           const SizedBox(height: 10),
+          if (_isRecordingAudio) ...[
+            ValueListenableBuilder(
+              valueListenable: _liveRecording,
+              builder: (context, meter, _) => Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                decoration: BoxDecoration(
+                  color: theme.terracotta.withValues(alpha: .09),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Expanded(
+                        child: Text(
+                          _recordingPaused ? 'En pausa' : 'Grabando',
+                          style: RochyTypography.sansTitle(theme.inkPrimary),
+                        ),
+                      ),
+                      Text(
+                        formatAudioTime(meter.elapsed),
+                        style: RochyTypography.metadata(theme.inkPrimary)
+                            .copyWith(fontFeatures: [
+                          const FontFeature.tabularFigures()
+                        ]),
+                      ),
+                    ]),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 42,
+                      child: CustomPaint(
+                        painter: WaveformPainter(
+                          samples: [
+                            ...List.filled(
+                                _meterBars - meter.levels.length, 0.0),
+                            ...meter.levels,
+                          ],
+                          progress: 1,
+                          isPlaying: false,
+                          phase: 0,
+                          activeColor: _recordingPaused
+                              ? theme.inkSecondary
+                              : theme.terracotta,
+                          inactiveColor: theme.borderTint,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
           Wrap(
             spacing: 8,
             runSpacing: 6,
             children: [
               FilledButton.icon(
+                style: _isRecordingAudio
+                    ? FilledButton.styleFrom(
+                        backgroundColor: theme.terracotta,
+                        foregroundColor: const Color(0xFFFAF7F2),
+                      )
+                    : null,
                 onPressed: _audioBusy ? null : _toggleVoiceRecord,
                 icon: Icon(
                     _isRecordingAudio ? Icons.stop_rounded : Icons.mic_rounded),
@@ -5738,6 +5869,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             AudioPlaylistPlayer(
               tracks: tracks,
               theme: theme,
+              latestTakeId: _latestTakeId,
               enabled: !_isRecordingAudio && !_audioBusy,
               onRename: _isAudioPlaylist ? _renameTrack : null,
               onTrim: !_isAudioPlaylist

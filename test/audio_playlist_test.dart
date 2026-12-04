@@ -15,6 +15,7 @@ import 'package:rochy/widgets/cards/bento_card_shell.dart';
 import 'package:rochy/widgets/cards/music_playlist_card_widget.dart';
 import 'package:rochy/widgets/editors/node_editor_sheet.dart';
 import 'package:rochy/widgets/playlist_record.dart';
+import 'package:rochy/widgets/waveform_painter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Recorder extends MediaAndAuthService {
@@ -22,6 +23,9 @@ class _Recorder extends MediaAndAuthService {
 
   @override
   Future<bool> startVoiceRecording() async => true;
+
+  @override
+  Future<double?> readVoiceRecordingLevel() async => .62;
 
   @override
   Future<String?> stopVoiceRecording() async => 'voice_${++count}.m4a';
@@ -37,6 +41,7 @@ class _Player implements AudioPlayer {
   final states = StreamController<PlayerState>.broadcast();
   var _playing = false;
   final opened = <String>[];
+  Duration? lastSeek;
 
   @override
   PlayerState get playerState => PlayerState(_playing, ProcessingState.ready);
@@ -80,6 +85,11 @@ class _Player implements AudioPlayer {
 
   @override
   Future<void> stop() => pause();
+
+  @override
+  Future<void> seek(Duration? position, {int? index}) async {
+    lastSeek = position;
+  }
 
   @override
   Future<void> dispose() => states.close();
@@ -130,12 +140,27 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Grabar'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump();
+    expect(
+      find.byWidgetPredicate((widget) =>
+          widget is CustomPaint &&
+          widget.painter is WaveformPainter &&
+          (widget.painter! as WaveformPainter).samples.contains(.62)),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Detener'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Escuchar Grabación 1'));
     await tester.pumpAndSettle();
     expect(player.opened, ['voice_1.m4a']);
     expect(find.text('0:00 / 0:12'), findsOneWidget);
+    final scrubber = tester.widget<Slider>(find.byType(Slider));
+    scrubber.onChangeStart!(0);
+    scrubber.onChanged!(5000);
+    expect(player.lastSeek, isNull);
+    scrubber.onChangeEnd!(5000);
+    expect(player.lastSeek, const Duration(seconds: 5));
 
     await tester.tap(find.text('Grabar otro audio'));
     await tester.pump();
@@ -176,6 +201,8 @@ void main() {
     expect(recovered.localAudioPath, 'voice_2.m4a');
     expect(recovered.tracks.first.clipStartMs, 1000);
     expect(recovered.tracks.first.clipEndMs, 8000);
+    expect(recovered.tracks[1].waveformSamples, contains(.62));
+    expect(recovered.tracks.last.waveformSamples, isEmpty);
   });
 
   testWidgets('the playlist advances at the end of a track', (tester) async {

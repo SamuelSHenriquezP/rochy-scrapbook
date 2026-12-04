@@ -1204,6 +1204,7 @@ class RochyAudioTrack {
     this.note = '',
     this.coverImageUrl = '',
     this.isSpecial = false,
+    this.waveformSamples = const [],
     this.clipStartMs = 0,
     this.clipEndMs,
   });
@@ -1217,6 +1218,7 @@ class RochyAudioTrack {
   final String note;
   final String coverImageUrl;
   final bool isSpecial;
+  final List<double> waveformSamples;
   final int clipStartMs;
   final int? clipEndMs;
 
@@ -1249,6 +1251,7 @@ class RochyAudioTrack {
         note: note,
         coverImageUrl: coverImageUrl ?? this.coverImageUrl,
         isSpecial: isSpecial,
+        waveformSamples: waveformSamples,
         clipStartMs: clearClip ? 0 : (clipStartMs ?? this.clipStartMs),
         clipEndMs: clearClip ? null : (clipEndMs ?? this.clipEndMs),
       );
@@ -1263,6 +1266,7 @@ class RochyAudioTrack {
         if (note.isNotEmpty) 'note': note,
         if (coverImageUrl.isNotEmpty) 'coverImageUrl': coverImageUrl,
         if (isSpecial) 'isSpecial': true,
+        if (waveformSamples.isNotEmpty) 'waveformSamples': waveformSamples,
         if (clipStartMs > 0) 'clipStartMs': clipStartMs,
         if (clipEndMs != null) 'clipEndMs': clipEndMs,
       };
@@ -1278,6 +1282,12 @@ class RochyAudioTrack {
         note: json['note'] as String? ?? '',
         coverImageUrl: json['coverImageUrl'] as String? ?? '',
         isSpecial: json['isSpecial'] == true,
+        waveformSamples: ((json['waveformSamples'] as List?) ?? const [])
+            .whereType<num>()
+            .where((value) => value.isFinite)
+            .take(72)
+            .map((value) => value.toDouble().clamp(0.0, 1.0))
+            .toList(growable: false),
         clipStartMs: (json['clipStartMs'] as int? ?? 0).clamp(0, 86400000),
         clipEndMs: (json['clipEndMs'] as int?)?.clamp(0, 86400000),
       );

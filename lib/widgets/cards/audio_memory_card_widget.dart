@@ -99,11 +99,31 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
     final bgColor = widget.theme.resolveNodeBackground(widget.node);
     final primaryInk = widget.theme.resolveNodePrimaryInk(widget.node);
     final secondaryInk = widget.theme.resolveNodeSecondaryInk(widget.node);
-    final trackCount = widget.payload.effectiveTracks.length;
+    final tracks = widget.payload.effectiveTracks;
+    final trackCount = tracks.length;
+    final recordedWaveform = tracks.firstOrNull?.waveformSamples;
     final subtitle = [
       if (widget.payload.subtitle.isNotEmpty) widget.payload.subtitle,
       if (trackCount > 0) trackCount == 1 ? '1 audio' : '$trackCount audios',
     ].join(' · ');
+    Widget waveform(double height) => IgnorePointer(
+          ignoring: tracks.isNotEmpty,
+          child: InteractiveWaveformBar(
+            samples: recordedWaveform != null && recordedWaveform.isNotEmpty
+                ? recordedWaveform
+                : widget.payload.waveformSamples,
+            progress: progress,
+            isPlaying: isPlaying,
+            height: height,
+            activeColor: widget.theme.terracotta,
+            inactiveColor: primaryInk.withValues(alpha: 0.28),
+            onSeek: (ratio) => ref.read(bentoCanvasProvider.notifier).seekAudio(
+                  widget.node.id,
+                  ratio,
+                  durationSeconds: widget.payload.durationSeconds,
+                ),
+          ),
+        );
 
     return BentoCardShell(
       theme: widget.theme,
@@ -266,23 +286,7 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Expanded(
-                      child: InteractiveWaveformBar(
-                        samples: widget.payload.waveformSamples,
-                        progress: progress,
-                        isPlaying: isPlaying,
-                        height: 28,
-                        activeColor: widget.theme.terracotta,
-                        inactiveColor: primaryInk.withValues(alpha: 0.28),
-                        onSeek: (ratio) {
-                          ref.read(bentoCanvasProvider.notifier).seekAudio(
-                                widget.node.id,
-                                ratio,
-                                durationSeconds: widget.payload.durationSeconds,
-                              );
-                        },
-                      ),
-                    ),
+                    Expanded(child: waveform(28)),
                   ],
                 ),
               ],
@@ -310,23 +314,7 @@ class _AudioMemoryCardWidgetState extends ConsumerState<AudioMemoryCardWidget>
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Expanded(
-                    child: InteractiveWaveformBar(
-                      samples: widget.payload.waveformSamples,
-                      progress: progress,
-                      isPlaying: isPlaying,
-                      height: 30,
-                      activeColor: widget.theme.terracotta,
-                      inactiveColor: primaryInk.withValues(alpha: 0.28),
-                      onSeek: (ratio) {
-                        ref.read(bentoCanvasProvider.notifier).seekAudio(
-                              widget.node.id,
-                              ratio,
-                              durationSeconds: widget.payload.durationSeconds,
-                            );
-                      },
-                    ),
-                  ),
+                  Expanded(child: waveform(30)),
                   const SizedBox(width: 6),
                   GestureDetector(
                     onTap: _togglePlayback,
