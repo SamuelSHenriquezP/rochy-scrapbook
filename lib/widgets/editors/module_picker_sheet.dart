@@ -577,5 +577,35 @@ class _ModulePickerBodyState extends State<_ModulePickerBody> {
         accent: theme.terracotta,
         category: _ModuleCategory.us,
       ),
+    BentoNodeType.comfortKit => (
+        icon: Icons.healing_rounded,
+        accent: theme.sage,
+        category: _ModuleCategory.us,
+      ),
+    BentoNodeType.herManual => (
+        icon: Icons.auto_stories_rounded,
+        accent: theme.brandAccent,
+        category: _ModuleCategory.lifestyle,
+      ),
+    BentoNodeType.remindsMeOfYou => (
+        icon: Icons.wb_twilight_rounded,
+        accent: theme.terracotta,
+        category: _ModuleCategory.media,
+      ),
+    BentoNodeType.ourDictionary => (
+        icon: Icons.menu_book_rounded,
+        accent: theme.espresso,
+        category: _ModuleCategory.writing,
+      ),
+    BentoNodeType.bucketList => (
+        icon: Icons.flag_rounded,
+        accent: theme.sage,
+        category: _ModuleCategory.places,
+      ),
+    BentoNodeType.reasonJar => (
+        icon: Icons.volunteer_activism_rounded,
+        accent: theme.terracotta,
+        category: _ModuleCategory.us,
+      ),
   };
 }

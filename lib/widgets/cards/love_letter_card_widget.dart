@@ -24,10 +24,34 @@ class LoveLetterCardWidget extends ConsumerWidget {
   final bool showPaperGrain;
 
   void _openLetterModal(BuildContext context) {
-    HapticFeedback.lightImpact();
-    showDialog<void>(
+    HapticFeedback.mediumImpact();
+    showGeneralDialog<void>(
       context: context,
-      builder: (dialogContext) {
+      barrierDismissible: true,
+      barrierLabel: 'Cerrar carta',
+      barrierColor: const Color(0xFF1F1612).withValues(alpha: 0.52),
+      transitionDuration: const Duration(milliseconds: 340),
+      transitionBuilder: (context, anim, secondaryAnim, child) {
+        final curved = CurvedAnimation(
+          parent: anim,
+          curve: Curves.easeOutBack,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: anim,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.84, end: 1.0).animate(curved),
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.08),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          ),
+        );
+      },
+      pageBuilder: (dialogContext, _, __) {
         return Dialog(
           backgroundColor: Colors.transparent,
           insetPadding:

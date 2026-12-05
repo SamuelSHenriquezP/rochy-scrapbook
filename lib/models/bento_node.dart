@@ -2,6 +2,7 @@ import '../services/map_links.dart';
 import 'package:flutter/foundation.dart';
 
 part 'keepsake_payloads.dart';
+part 'personal_keepsake_payloads.dart';
 
 /// Tipos polimórficos de módulos soportados dentro del grafo relacional de Rochy.
 enum BentoNodeType {
@@ -30,7 +31,13 @@ enum BentoNodeType {
   vintageTicket,
   aboutHer,
   wardrobeCloset,
-  coupleQuestion;
+  coupleQuestion,
+  comfortKit,
+  herManual,
+  remindsMeOfYou,
+  ourDictionary,
+  bucketList,
+  reasonJar;
 
   static BentoNodeType fromWire(String raw) {
     return BentoNodeType.values.firstWhere(
@@ -66,11 +73,19 @@ enum BentoNodeType {
         BentoNodeType.aboutHer => 'Ella es… (Rasgos)',
         BentoNodeType.wardrobeCloset => 'Clóset & Tallas',
         BentoNodeType.coupleQuestion => 'Pregunta para los dos',
+        BentoNodeType.comfortKit => 'Botiquín Emocional',
+        BentoNodeType.herManual => 'Manual de Ella',
+        BentoNodeType.remindsMeOfYou => 'Me Recordó a Ti',
+        BentoNodeType.ourDictionary => 'Diccionario Nuestro',
+        BentoNodeType.bucketList => 'Sueños & Metas',
+        BentoNodeType.reasonJar => 'Tarro de Razones',
       };
 
   String displayNameFor({required bool aboutHim}) => switch (this) {
         BentoNodeType.aboutHer =>
           aboutHim ? 'Él es… (Rasgos)' : 'Ella es… (Rasgos)',
+        BentoNodeType.herManual =>
+          aboutHim ? 'Manual de Él' : 'Manual de Ella',
         _ => displayName,
       };
 
@@ -117,6 +132,18 @@ enum BentoNodeType {
           'Outfits y prendas tipo polaroid con tallas automáticas',
         BentoNodeType.coupleQuestion =>
           'Se revela cuando ambos escriben su respuesta',
+        BentoNodeType.comfortKit =>
+          'Qué la calma o alegra cuando está triste, estresada o feliz',
+        BentoNodeType.herManual =>
+          'Sus favoritos: flor, café exacto, perfume, película y esencia',
+        BentoNodeType.remindsMeOfYou =>
+          'Pequeños hallazgos y fotos del día que te recordaron a ella',
+        BentoNodeType.ourDictionary =>
+          'Apodos, palabras inventadas y chistes internos de los dos',
+        BentoNodeType.bucketList =>
+          'Sueños y metas por etapas con barra de progreso y foto',
+        BentoNodeType.reasonJar =>
+          'Frasco interactivo que saca una razón al azar al tocarlo',
       };
 
   String shortDescriptionFor({required bool aboutHim}) => switch (this) {
@@ -126,6 +153,12 @@ enum BentoNodeType {
         BentoNodeType.quote => aboutHim
             ? 'Frase con comillas o texto completo hablando de él'
             : 'Frase con comillas o texto completo hablando de ella',
+        BentoNodeType.comfortKit => aboutHim
+            ? 'Qué lo calma o alegra cuando está triste, estresado o feliz'
+            : 'Qué la calma o alegra cuando está triste, estresada o feliz',
+        BentoNodeType.remindsMeOfYou => aboutHim
+            ? 'Pequeños hallazgos y fotos del día que te recordaron a él'
+            : 'Pequeños hallazgos y fotos del día que te recordaron a ella',
         _ => shortDescription,
       };
 }
@@ -239,27 +272,48 @@ enum BentoCardShadow { automatic, hidden, soft, deep }
 
 enum BentoPaperGrain { inherit, smooth, grain }
 
+/// Detalle artesanal opcional sobre una tarjeta Bento (por defecto `none`).
+enum BentoCardSticker {
+  none,
+  washiTape,
+  waxSeal,
+  driedFlower,
+  postageStamp;
+
+  String get label => switch (this) {
+        BentoCardSticker.none => 'Sin detalle',
+        BentoCardSticker.washiTape => 'Cinta washi',
+        BentoCardSticker.waxSeal => 'Sello lacre',
+        BentoCardSticker.driedFlower => 'Flor seca',
+        BentoCardSticker.postageStamp => 'Sello postal',
+      };
+}
+
 @immutable
 class BentoCardDetails {
   const BentoCardDetails({
     this.border = BentoCardBorder.automatic,
     this.shadow = BentoCardShadow.automatic,
     this.paperGrain = BentoPaperGrain.inherit,
+    this.sticker = BentoCardSticker.none,
   });
 
   final BentoCardBorder border;
   final BentoCardShadow shadow;
   final BentoPaperGrain paperGrain;
+  final BentoCardSticker sticker;
 
   BentoCardDetails copyWith({
     BentoCardBorder? border,
     BentoCardShadow? shadow,
     BentoPaperGrain? paperGrain,
+    BentoCardSticker? sticker,
   }) =>
       BentoCardDetails(
         border: border ?? this.border,
         shadow: shadow ?? this.shadow,
         paperGrain: paperGrain ?? this.paperGrain,
+        sticker: sticker ?? this.sticker,
       );
 
   Map<String, dynamic> toJson() => {
@@ -267,6 +321,7 @@ class BentoCardDetails {
         if (shadow != BentoCardShadow.automatic) 'shadow': shadow.name,
         if (paperGrain != BentoPaperGrain.inherit)
           'paperGrain': paperGrain.name,
+        if (sticker != BentoCardSticker.none) 'sticker': sticker.name,
       };
 
   factory BentoCardDetails.fromJson(Map<Object?, Object?> json) =>
@@ -277,6 +332,8 @@ class BentoCardDetails {
             BentoCardShadow.automatic,
         paperGrain: BentoPaperGrain.values.asNameMap()[json['paperGrain']] ??
             BentoPaperGrain.inherit,
+        sticker: BentoCardSticker.values.asNameMap()[json['sticker']] ??
+            BentoCardSticker.none,
       );
 }
 
@@ -338,6 +395,7 @@ class BentoEntity {
     required this.anniversaryDate,
     this.activeThemeId = 'arena_calida',
     this.canvasAtmosphere = 'clean',
+    this.showWelcomeBanner = false,
     this.isCoupleShared = false,
     this.sharingMode = NotebookSharingMode.privateOnly,
     this.ownerAuthorId = '',
@@ -355,6 +413,9 @@ class BentoEntity {
 
   /// Atmósfera sutil opcional del fondo del cuaderno: 'clean', 'dotted', 'lined', 'cover_blur'.
   final String canvasAtmosphere;
+
+  /// Muestra una mini-portada íntima opcional al tope del cuaderno (por defecto apagada).
+  final bool showWelcomeBanner;
   final bool isCoupleShared;
   final NotebookSharingMode sharingMode;
   final String ownerAuthorId;
@@ -385,6 +446,7 @@ class BentoEntity {
     DateTime? anniversaryDate,
     String? activeThemeId,
     String? canvasAtmosphere,
+    bool? showWelcomeBanner,
     bool? isCoupleShared,
     NotebookSharingMode? sharingMode,
     String? ownerAuthorId,
@@ -405,6 +467,7 @@ class BentoEntity {
       anniversaryDate: anniversaryDate ?? this.anniversaryDate,
       activeThemeId: activeThemeId ?? this.activeThemeId,
       canvasAtmosphere: canvasAtmosphere ?? this.canvasAtmosphere,
+      showWelcomeBanner: showWelcomeBanner ?? this.showWelcomeBanner,
       isCoupleShared: nextCouple,
       sharingMode: nextMode,
       ownerAuthorId: ownerAuthorId ?? this.ownerAuthorId,
@@ -423,6 +486,7 @@ class BentoEntity {
       'anniversaryDate': anniversaryDate.toIso8601String(),
       'activeThemeId': activeThemeId,
       if (canvasAtmosphere != 'clean') 'canvasAtmosphere': canvasAtmosphere,
+      if (showWelcomeBanner) 'showWelcomeBanner': true,
       'isCoupleShared': syncsToCloud,
       'sharingMode': sharingMode.name,
       'ownerAuthorId': ownerAuthorId,
@@ -448,6 +512,7 @@ class BentoEntity {
       anniversaryDate: DateTime.parse(json['anniversaryDate'] as String),
       activeThemeId: json['activeThemeId'] as String? ?? 'arena_calida',
       canvasAtmosphere: (json['canvasAtmosphere'] as String? ?? 'clean').trim(),
+      showWelcomeBanner: json['showWelcomeBanner'] as bool? ?? false,
       isCoupleShared: mode != NotebookSharingMode.privateOnly,
       sharingMode: mode,
       ownerAuthorId: (json['ownerAuthorId'] as String? ?? '').trim(),
@@ -684,6 +749,12 @@ class BentoNode {
           p.title.isNotEmpty ? p.title : 'Su Clóset',
         final CoupleQuestionPayload p =>
           p.question.isNotEmpty ? p.question : 'Pregunta para los dos',
+        final ComfortKitPayload p => p.title,
+        final HerManualPayload p => p.title,
+        final RemindsMeOfYouPayload p => p.title,
+        final OurDictionaryPayload p => p.title,
+        final BucketListPayload p => p.title,
+        final ReasonJarPayload p => p.title,
       };
 
   /// Coordenadas reales si el nodo representa un rincón o memoria geolocalizada.
@@ -978,6 +1049,12 @@ sealed class BentoPayload {
       BentoNodeType.aboutHer => AboutHerPayload.fromJson(json),
       BentoNodeType.wardrobeCloset => WardrobeClosetPayload.fromJson(json),
       BentoNodeType.coupleQuestion => CoupleQuestionPayload.fromJson(json),
+      BentoNodeType.comfortKit => ComfortKitPayload.fromJson(json),
+      BentoNodeType.herManual => HerManualPayload.fromJson(json),
+      BentoNodeType.remindsMeOfYou => RemindsMeOfYouPayload.fromJson(json),
+      BentoNodeType.ourDictionary => OurDictionaryPayload.fromJson(json),
+      BentoNodeType.bucketList => BucketListPayload.fromJson(json),
+      BentoNodeType.reasonJar => ReasonJarPayload.fromJson(json),
     };
   }
 }

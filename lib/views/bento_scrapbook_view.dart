@@ -269,6 +269,77 @@ class _HomeScrapbookTab extends ConsumerWidget {
             ),
           ),
         ),
+        if (canvas.entity.showWelcomeBanner)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                decoration: BoxDecoration(
+                  color: theme.ivorySurface.withValues(alpha: 0.86),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: theme.borderTint),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    ClipOval(
+                      child: SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: canvas.entity.coverImageUrl.trim().isNotEmpty
+                            ? EditorialImage(
+                                imageUrl: canvas.entity.coverImageUrl,
+                                fit: BoxFit.cover,
+                                fallbackScene:
+                                    EditorialFallbackScene.cafeSunlit,
+                              )
+                            : Container(
+                                color:
+                                    theme.brandAccent.withValues(alpha: 0.14),
+                                child: Icon(
+                                  Icons.favorite_rounded,
+                                  size: 20,
+                                  color: theme.brandAccent,
+                                ),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            canvas.entity.subtitle.trim().isNotEmpty
+                                ? canvas.entity.subtitle
+                                : canvas.entity.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: RochyTypography.cardSerifTitle(
+                              theme.inkPrimary,
+                              fontSize: 15.5,
+                            ),
+                          ),
+                          if (canvas.entity.shortBio.trim().isNotEmpty)
+                            Text(
+                              canvas.entity.shortBio,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: RochyTypography.sansBody(
+                                theme.inkSecondary,
+                                fontSize: 12,
+                                height: 1.35,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         if (canvas.nodes.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,

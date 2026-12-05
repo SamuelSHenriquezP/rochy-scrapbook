@@ -315,6 +315,11 @@ class _BentoCardShellState extends State<BentoCardShell> {
                           : widget.child,
                     ),
                     if (showGrain && !widget.mediaFrame) grain,
+                    if (details.sticker != BentoCardSticker.none)
+                      _CardArtisanalSticker(
+                        sticker: details.sticker,
+                        theme: widget.theme,
+                      ),
                     if (design == BentoCardDesign.doubleFrame &&
                         details.border != BentoCardBorder.hidden)
                       Positioned.fill(
@@ -447,4 +452,109 @@ class _PaperGrainPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PaperGrainPainter oldDelegate) => false;
+}
+
+class _CardArtisanalSticker extends StatelessWidget {
+  const _CardArtisanalSticker({
+    required this.sticker,
+    required this.theme,
+  });
+
+  final BentoCardSticker sticker;
+  final RochyThemeData theme;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: switch (sticker) {
+        BentoCardSticker.none => const SizedBox.shrink(),
+        BentoCardSticker.washiTape => Align(
+            alignment: Alignment.topCenter,
+            child: Transform.rotate(
+              angle: -0.04,
+              child: Container(
+                width: 56,
+                height: 14,
+                margin: const EdgeInsets.only(top: 2),
+                decoration: BoxDecoration(
+                  color: theme.sandSurface.withValues(alpha: 0.78),
+                  borderRadius: BorderRadius.circular(3),
+                  border: Border.all(
+                    color: theme.inkSecondary.withValues(alpha: 0.16),
+                    width: 0.6,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        BentoCardSticker.waxSeal => Positioned(
+            top: 8,
+            right: 8,
+            child: Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: theme.terracotta.withValues(alpha: 0.90),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: const Color(0xFFFAF7F2).withValues(alpha: 0.45),
+                  width: 1.1,
+                ),
+                boxShadow: <BoxShadow>[
+                  BoxShadow(
+                    color: theme.terracotta.withValues(alpha: 0.35),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.favorite_rounded,
+                size: 11,
+                color: Color(0xFFFAF7F2),
+              ),
+            ),
+          ),
+        BentoCardSticker.driedFlower => Positioned(
+            top: 7,
+            right: 8,
+            child: Transform.rotate(
+              angle: 0.18,
+              child: Icon(
+                Icons.local_florist_rounded,
+                size: 18,
+                color: theme.terracotta.withValues(alpha: 0.62),
+              ),
+            ),
+          ),
+        BentoCardSticker.postageStamp => Positioned(
+            top: 7,
+            right: 7,
+            child: Transform.rotate(
+              angle: 0.08,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                decoration: BoxDecoration(
+                  color: theme.ivorySurface.withValues(alpha: 0.85),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: theme.brandAccent.withValues(alpha: 0.45),
+                    width: 1.0,
+                  ),
+                ),
+                child: Text(
+                  'US',
+                  style: RochyTypography.metadata(
+                    theme.brandAccent,
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      },
+    );
+  }
 }

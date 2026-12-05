@@ -1271,6 +1271,18 @@ class RochyCloudSyncService {
           items.add(it.copyWith(imageUrl: await rewrite(it.imageUrl)));
         }
         return p.copyWith(items: items);
+      case final RemindsMeOfYouPayload p:
+        final items = <RemindsMeItem>[];
+        for (final it in p.items) {
+          items.add(it.copyWith(imageUrl: await rewrite(it.imageUrl)));
+        }
+        return p.copyWith(items: items);
+      case final BucketListPayload p:
+        final goals = <BucketGoalItem>[];
+        for (final g in p.goals) {
+          goals.add(g.copyWith(photoUrl: await rewrite(g.photoUrl)));
+        }
+        return p.copyWith(goals: goals);
       case QuotePayload() ||
             CheckListPayload() ||
             CountdownPayload() ||
@@ -1285,7 +1297,11 @@ class RochyCloudSyncService {
             VintageTicketPayload() ||
             SketchDoodlePayload() ||
             CoupleQuestionPayload() ||
-            AboutHerPayload():
+            AboutHerPayload() ||
+            ComfortKitPayload() ||
+            HerManualPayload() ||
+            OurDictionaryPayload() ||
+            ReasonJarPayload():
         return payload;
     }
   }

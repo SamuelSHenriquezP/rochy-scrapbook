@@ -702,6 +702,16 @@ class RochyBackupService {
               .map((item) => item.copyWith(imageUrl: rewrite(item.imageUrl)))
               .toList(growable: false),
         ),
+      final RemindsMeOfYouPayload p => p.copyWith(
+          items: p.items
+              .map((item) => item.copyWith(imageUrl: rewrite(item.imageUrl)))
+              .toList(growable: false),
+        ),
+      final BucketListPayload p => p.copyWith(
+          goals: p.goals
+              .map((g) => g.copyWith(photoUrl: rewrite(g.photoUrl)))
+              .toList(growable: false),
+        ),
       QuotePayload() ||
       CheckListPayload() ||
       CountdownPayload() ||
@@ -716,7 +726,11 @@ class RochyBackupService {
       VintageTicketPayload() ||
       SketchDoodlePayload() ||
       CoupleQuestionPayload() ||
-      AboutHerPayload() =>
+      AboutHerPayload() ||
+      ComfortKitPayload() ||
+      HerManualPayload() ||
+      OurDictionaryPayload() ||
+      ReasonJarPayload() =>
         payload,
     };
   }

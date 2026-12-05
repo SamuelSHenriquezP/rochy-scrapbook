@@ -26,6 +26,7 @@ import 'cards/love_letter_card_widget.dart';
 import 'cards/mood_pulse_card_widget.dart';
 import 'cards/music_playlist_card_widget.dart';
 import 'cards/palette_mood_card_widget.dart';
+import 'cards/personal_keepsake_card_widget.dart';
 import 'cards/photo_hero_card_widget.dart';
 import 'cards/photo_strip_card_widget.dart';
 import 'cards/plan_ticket_card_widget.dart';
@@ -212,6 +213,18 @@ Widget buildPolymorphicBentoCard({
     final CoupleQuestionPayload payload => CoupleQuestionCardWidget(
         node: node,
         payload: payload,
+        theme: theme,
+        relationHighlight: highlight,
+        showPaperGrain: showPaperGrain,
+      ),
+    ComfortKitPayload() ||
+    HerManualPayload() ||
+    RemindsMeOfYouPayload() ||
+    OurDictionaryPayload() ||
+    BucketListPayload() ||
+    ReasonJarPayload() =>
+      PersonalKeepsakeCardWidget(
+        node: node,
         theme: theme,
         relationHighlight: highlight,
         showPaperGrain: showPaperGrain,

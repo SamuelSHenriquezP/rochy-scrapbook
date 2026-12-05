@@ -260,11 +260,77 @@ abstract final class RochyThemes {
     borderTint: Color(0x24FFFFFF),
   );
 
+  static const girasolSeptiembre = RochyThemeData(
+    id: 'girasol_septiembre',
+    name: 'Girasol',
+    description: 'Luz dorada de septiembre, papel crema y tinta cálida.',
+    brightness: Brightness.light,
+    canvasBackground: Color(0xFFFDF8EA),
+    canvasSecondary: Color(0xFFF6EBD1),
+    navBarBackground: Color(0xFFFFFBF2),
+    ivorySurface: Color(0xFFFFFDF7),
+    sandSurface: Color(0xFFF3E4BE),
+    terracotta: Color(0xFFD08A2D),
+    sage: Color(0xFF6B815A),
+    espresso: Color(0xFF533924),
+    charcoal: Color(0xFF453322),
+    inkPrimary: Color(0xFF2F2318),
+    inkSecondary: Color(0xFF7A6650),
+    brandAccent: Color(0xFFC27B1E),
+    haloColor: Color(0xFFE0A43E),
+    borderTint: Color(0x22533924),
+  );
+
+  static const cafeDomingo = RochyThemeData(
+    id: 'cafe_domingo',
+    name: 'Café de Domingo',
+    description: 'Leche tibia, canela tostada y calma de mañana lenta.',
+    brightness: Brightness.light,
+    canvasBackground: Color(0xFFF5EFE8),
+    canvasSecondary: Color(0xFFEBE0D4),
+    navBarBackground: Color(0xFFFAF5EE),
+    ivorySurface: Color(0xFFFDF9F4),
+    sandSurface: Color(0xFFE6D6C5),
+    terracotta: Color(0xFFA86448),
+    sage: Color(0xFF6E7C68),
+    espresso: Color(0xFF493022),
+    charcoal: Color(0xFF3A281E),
+    inkPrimary: Color(0xFF2C1E16),
+    inkSecondary: Color(0xFF745E50),
+    brandAccent: Color(0xFF6D4532),
+    haloColor: Color(0xFFC58A68),
+    borderTint: Color(0x20493022),
+  );
+
+  static const nocheLluvia = RochyThemeData(
+    id: 'noche_lluvia',
+    name: 'Noche de Lluvia',
+    description: 'Azul pizarra sereno, marfil lunar y oro rosa suave.',
+    brightness: Brightness.dark,
+    canvasBackground: Color(0xFF1A2029),
+    canvasSecondary: Color(0xFF141921),
+    navBarBackground: Color(0xFF1E2530),
+    ivorySurface: Color(0xFF252D3A),
+    sandSurface: Color(0xFF2E3746),
+    terracotta: Color(0xFFC47B6E),
+    sage: Color(0xFF5E7A72),
+    espresso: Color(0xFF3F4B5E),
+    charcoal: Color(0xFF323B4B),
+    inkPrimary: Color(0xFFF2EFEA),
+    inkSecondary: Color(0xFFB3BCC9),
+    brandAccent: Color(0xFFD99584),
+    haloColor: Color(0xFFE3A695),
+    borderTint: Color(0x22FFFFFF),
+  );
+
   static const List<RochyThemeData> all = [
     arenaCalida,
+    girasolSeptiembre,
+    cafeDomingo,
     atardecerTerracota,
     bosqueSalvia,
     papelNocturno,
+    nocheLluvia,
   ];
 
   static RochyThemeData byId(String id) {

@@ -661,6 +661,37 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           _wardrobeSizes = List.of(
               snapshot == null ? p.effectiveSizeEntries : p.sizeEntries);
           _wardrobeItems = List<WardrobeItem>.of(p.items);
+        case final ComfortKitPayload p:
+          t = p.title;
+          items = p.entries
+              .map((e) => '${e.moodLabel}: ${e.whatHelps}')
+              .join('\n');
+        case final HerManualPayload p:
+          t = p.title;
+          items = p.entries.map((e) => '${e.label}: ${e.value}').join('\n');
+        case final RemindsMeOfYouPayload p:
+          t = p.title;
+          media = p.items.isNotEmpty ? p.items.first.imageUrl : '';
+          items = p.items.map((e) => e.note).join('\n');
+        case final OurDictionaryPayload p:
+          t = p.title;
+          items = p.entries
+              .map(
+                (e) => e.origin.isNotEmpty
+                    ? '${e.term}: ${e.meaning} | ${e.origin}'
+                    : '${e.term}: ${e.meaning}',
+              )
+              .join('\n');
+        case final BucketListPayload p:
+          t = p.title;
+          items = p.goals
+              .map(
+                (g) => g.stage.isNotEmpty ? '${g.text} | ${g.stage}' : g.text,
+              )
+              .join('\n');
+        case final ReasonJarPayload p:
+          t = p.title;
+          items = p.reasons.join('\n');
       }
     } else if (widget.type == BentoNodeType.wardrobeCloset) {
       final aboutHim = canvas.isTalkingAboutHim;
@@ -831,7 +862,10 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           t == BentoNodeType.travelPassport ||
           t == BentoNodeType.savedChat ||
           t == BentoNodeType.coupleQuestion ||
-          t == BentoNodeType.wardrobeCloset)
+          t == BentoNodeType.wardrobeCloset ||
+          t == BentoNodeType.comfortKit ||
+          t == BentoNodeType.herManual ||
+          t == BentoNodeType.bucketList)
       ? 2
       : 1;
 
@@ -839,12 +873,16 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         BentoNodeType.travelPassport ||
         BentoNodeType.savedChat ||
         BentoNodeType.vintageTicket ||
-        BentoNodeType.coupleQuestion =>
+        BentoNodeType.coupleQuestion ||
+        BentoNodeType.herManual ||
+        BentoNodeType.bucketList =>
           3,
         BentoNodeType.checkList ||
         BentoNodeType.giftWish ||
         BentoNodeType.musicPlaylist ||
-        BentoNodeType.photoStrip =>
+        BentoNodeType.photoStrip ||
+        BentoNodeType.comfortKit ||
+        BentoNodeType.remindsMeOfYou =>
           3,
         BentoNodeType.locationPin => 1,
         _ => 2,
@@ -1180,6 +1218,104 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                   )
                   .toList(),
           items: List<WardrobeItem>.of(_wardrobeItems),
+        ),
+      BentoNodeType.comfortKit => ComfortKitPayload(
+          title: t.isNotEmpty ? t : 'Botiquín emocional',
+          entries: _parseLines(_itemsCtrl.text).map((line) {
+            final idx = line.indexOf(':');
+            final mood = idx > 0
+                ? line.substring(0, idx).trim()
+                : 'Cuando lo necesite';
+            final help = idx > 0 ? line.substring(idx + 1).trim() : line;
+            final lower = mood.toLowerCase();
+            final emoji = lower.contains('triste')
+                ? '🌧️'
+                : lower.contains('estres') || lower.contains('ansie')
+                    ? '🌿'
+                    : lower.contains('feliz') || lower.contains('alegr')
+                        ? '☀️'
+                        : lower.contains('cans')
+                            ? '🌙'
+                            : '🤍';
+            return ComfortKitEntry(
+              moodLabel: mood,
+              whatHelps: help,
+              emoji: emoji,
+            );
+          }).toList(),
+        ),
+      BentoNodeType.herManual => HerManualPayload(
+          title: t.isNotEmpty ? t : 'Manual de esencia',
+          entries: _parseLines(_itemsCtrl.text).map((line) {
+            final idx = line.indexOf(':');
+            return HerManualEntry(
+              label: idx > 0 ? line.substring(0, idx).trim() : 'Favorito',
+              value: idx > 0 ? line.substring(idx + 1).trim() : line,
+            );
+          }).toList(),
+        ),
+      BentoNodeType.remindsMeOfYou => () {
+          final parsed = _parseLines(_itemsCtrl.text);
+          return RemindsMeOfYouPayload(
+            title: t.isNotEmpty ? t : 'Me recordó a ti',
+            items: parsed.isEmpty && media.isNotEmpty
+                ? <RemindsMeItem>[
+                    RemindsMeItem(
+                      note: 'Vi esto y pensé en ti',
+                      imageUrl: media,
+                    ),
+                  ]
+                : parsed.asMap().entries.map((entry) {
+                    return RemindsMeItem(
+                      note: entry.value,
+                      imageUrl: entry.key == 0 ? media : '',
+                    );
+                  }).toList(),
+          );
+        }(),
+      BentoNodeType.ourDictionary => OurDictionaryPayload(
+          title: t.isNotEmpty ? t : 'Diccionario nuestro',
+          entries: _parseLines(_itemsCtrl.text).map((line) {
+            final pipe = line.indexOf('|');
+            final mainPart = pipe > 0 ? line.substring(0, pipe).trim() : line;
+            final origin = pipe > 0 ? line.substring(pipe + 1).trim() : '';
+            final colon = mainPart.indexOf(':');
+            return DictionaryEntry(
+              term: colon > 0 ? mainPart.substring(0, colon).trim() : mainPart,
+              meaning: colon > 0 ? mainPart.substring(colon + 1).trim() : '',
+              origin: origin,
+            );
+          }).toList(),
+        ),
+      BentoNodeType.bucketList => () {
+          final prevPayload = widget.existingNode?.payload;
+          final prevGoals = prevPayload is BucketListPayload
+              ? prevPayload.goals
+              : const <BucketGoalItem>[];
+          return BucketListPayload(
+            title: t.isNotEmpty ? t : 'Sueños & Metas',
+            goals: _parseLines(_itemsCtrl.text).asMap().entries.map((entry) {
+              final raw = entry.value;
+              final pipe = raw.indexOf('|');
+              final text = pipe > 0 ? raw.substring(0, pipe).trim() : raw;
+              final stage =
+                  pipe > 0 ? raw.substring(pipe + 1).trim() : 'Pronto';
+              final prev = prevGoals
+                  .where((g) => g.text.trim() == text)
+                  .firstOrNull;
+              return BucketGoalItem(
+                id: prev?.id ?? 'goal_${entry.key}',
+                text: text,
+                stage: stage,
+                isDone: prev?.isDone ?? false,
+                photoUrl: prev?.photoUrl ?? '',
+              );
+            }).toList(),
+          );
+        }(),
+      BentoNodeType.reasonJar => ReasonJarPayload(
+          title: t.isNotEmpty ? t : 'Tarro de razones',
+          reasons: _parseLines(_itemsCtrl.text),
         ),
     };
   }
@@ -4185,6 +4321,132 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               maxLines: 2),
         ];
 
+      case BentoNodeType.comfortKit:
+        return <Widget>[
+          _field(
+            'Título',
+            _titleCtrl,
+            'Ej. Botiquín emocional',
+            theme,
+          ),
+          _field(
+            'Momentos y qué ayuda (una por línea: Estado: Qué hacer)',
+            _itemsCtrl,
+            'Triste: Un abrazo largo sin hablar\nEstresada: Café frío y caminata tranquila\nFeliz: Celebrar con fotos y música',
+            theme,
+            maxLines: 6,
+          ),
+        ];
+
+      case BentoNodeType.herManual:
+        return <Widget>[
+          _field(
+            'Título',
+            _titleCtrl,
+            'Ej. Manual de Rochy',
+            theme,
+          ),
+          _field(
+            'Sus favoritos (una por línea: Dato: Respuesta)',
+            _itemsCtrl,
+            'Flor favorita: Girasoles\nCafé exacto: Latte frío con vainilla\nPelícula confort: ...\nPerfume: ...',
+            theme,
+            maxLines: 7,
+          ),
+        ];
+
+      case BentoNodeType.remindsMeOfYou:
+        return <Widget>[
+          _field(
+            'Título',
+            _titleCtrl,
+            'Ej. Pequeñas cosas que me recuerdan a ti',
+            theme,
+          ),
+          _sourceToggle(
+            theme,
+            phoneLabel: 'Foto del teléfono',
+            linkLabel: 'Foto por link',
+          ),
+          const SizedBox(height: 10),
+          if (!_useLinkSource)
+            _phonePickerCards(
+              theme: theme,
+              galleryTitle: 'Elegir foto',
+              cameraTitle: 'Tomar foto',
+              hasPicked: _mediaLinkCtrl.text.isNotEmpty &&
+                  !_mediaLinkCtrl.text.startsWith('http'),
+              onGallery: () => _pickPhoto(ImageSource.gallery),
+              onCamera: () => _pickPhoto(ImageSource.camera),
+            )
+          else
+            _field(
+              'Link de foto (opcional)',
+              _mediaLinkCtrl,
+              'https://...',
+              theme,
+            ),
+          const SizedBox(height: 10),
+          _field(
+            'Hallazgos (una nota por línea)',
+            _itemsCtrl,
+            'Vi este atardecer dorado y pensé en ti\nSonó nuestra canción en el café',
+            theme,
+            maxLines: 5,
+          ),
+        ];
+
+      case BentoNodeType.ourDictionary:
+        return <Widget>[
+          _field(
+            'Título',
+            _titleCtrl,
+            'Ej. Diccionario nuestro',
+            theme,
+          ),
+          _field(
+            'Apodos o chistes (Palabra: Significado | Origen opcional)',
+            _itemsCtrl,
+            'Apodo: Lo que significa para nosotros | Dónde nació\nFrase interna: Contexto divertido',
+            theme,
+            maxLines: 6,
+          ),
+        ];
+
+      case BentoNodeType.bucketList:
+        return <Widget>[
+          _field(
+            'Título',
+            _titleCtrl,
+            'Ej. Sueños y metas juntos',
+            theme,
+          ),
+          _field(
+            'Metas (una por línea: Sueño | Etapa opcional)',
+            _itemsCtrl,
+            'Ver un amanecer en la playa | Este año\nViajar juntos a Italia | Algún día\nAdoptar un perrito | Pronto',
+            theme,
+            maxLines: 6,
+          ),
+        ];
+
+      case BentoNodeType.reasonJar:
+        return <Widget>[
+          _field(
+            'Título del tarro',
+            _titleCtrl,
+            'Ej. Tarro de razones',
+            theme,
+          ),
+          _field(
+            'Papelitos del tarro (una razón por línea)',
+            _itemsCtrl,
+            'Tu sonrisa cuando te emocionas\nCómo me haces querer ser mejor cada día\nTu abrazo al final de un día largo',
+            theme,
+            maxLines: 7,
+          ),
+        ];
+
       case BentoNodeType.coupleQuestion:
         final canvas = ref.read(bentoCanvasProvider);
         final isRochyViewer = canvas.viewerAuthor == 'rochy';
@@ -5341,6 +5603,20 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           ],
           (value) => setState(
               () => _cardDetails = _cardDetails.copyWith(paperGrain: value)),
+        ),
+        _appearanceChoice(
+          'Detalle artesanal',
+          theme,
+          _cardDetails.sticker,
+          const [
+            (BentoCardSticker.none, 'Sin detalle'),
+            (BentoCardSticker.washiTape, 'Cinta washi'),
+            (BentoCardSticker.waxSeal, 'Sello lacre'),
+            (BentoCardSticker.driedFlower, 'Flor seca'),
+            (BentoCardSticker.postageStamp, 'Sello postal'),
+          ],
+          (value) => setState(
+              () => _cardDetails = _cardDetails.copyWith(sticker: value)),
         ),
         const SizedBox(height: 16),
         _sectionLabel('Tamaño en el cuaderno', theme),

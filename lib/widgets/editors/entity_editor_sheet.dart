@@ -59,6 +59,7 @@ class _EntityEditorFormState extends ConsumerState<_EntityEditorForm> {
   late DateTime _anniversaryDate;
   late String _coverImageUrl;
   late String _canvasAtmosphere;
+  late bool _showWelcomeBanner;
 
   static const _atmospheres = <({String id, String label, IconData icon})>[
     (id: 'clean', label: 'Limpio', icon: Icons.crop_square_rounded),
@@ -77,6 +78,7 @@ class _EntityEditorFormState extends ConsumerState<_EntityEditorForm> {
     _anniversaryDate = widget.entity.anniversaryDate;
     _coverImageUrl = widget.entity.coverImageUrl;
     _canvasAtmosphere = widget.entity.canvasAtmosphere;
+    _showWelcomeBanner = widget.entity.showWelcomeBanner;
   }
 
   Future<void> _pickCoverPhoto() async {
@@ -285,6 +287,27 @@ class _EntityEditorFormState extends ConsumerState<_EntityEditorForm> {
                       );
                     }).toList(),
                   ),
+                  const SizedBox(height: 6),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    activeTrackColor: theme.brandAccent,
+                    title: Text(
+                      'Mostrar portada íntima arriba',
+                      style: RochyTypography.sansTitle(
+                        theme.inkPrimary,
+                        fontSize: 13,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Encabezado breve con portada y dedicatoria al abrir',
+                      style: RochyTypography.metadata(
+                        theme.inkSecondary,
+                        fontSize: 11,
+                      ),
+                    ),
+                    value: _showWelcomeBanner,
+                    onChanged: (v) => setState(() => _showWelcomeBanner = v),
+                  ),
                 ],
               ),
             ),
@@ -358,6 +381,7 @@ class _EntityEditorFormState extends ConsumerState<_EntityEditorForm> {
                       shortBio: _bioCtrl.text.trim(),
                       coverImageUrl: _coverImageUrl,
                       canvasAtmosphere: _canvasAtmosphere,
+                      showWelcomeBanner: _showWelcomeBanner,
                       birthDate: _birthDate,
                       anniversaryDate: _anniversaryDate,
                     ),
