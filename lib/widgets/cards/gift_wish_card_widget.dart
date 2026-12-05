@@ -30,6 +30,8 @@ class GiftWishCardWidget extends ConsumerWidget {
     final primaryInk = theme.resolveNodePrimaryInk(node);
     final secondaryInk = theme.resolveNodeSecondaryInk(node);
 
+    final doneCount = payload.items.where((item) => item.isHighlighted).length;
+
     return BentoCardShell(
       theme: theme,
       node: node,
@@ -45,8 +47,20 @@ class GiftWishCardWidget extends ConsumerWidget {
           if (payload.title.isNotEmpty) ...<Widget>[
             Row(
               children: <Widget>[
-                Icon(Icons.card_giftcard_rounded, size: 16, color: primaryInk),
-                const SizedBox(width: 7),
+                Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: primaryInk.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    Icons.card_giftcard_rounded,
+                    size: 14,
+                    color: primaryInk,
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: BentoAlignedText(
                     payload.title,
@@ -57,15 +71,36 @@ class GiftWishCardWidget extends ConsumerWidget {
                     style: RochyTypography.resolveCardTitle(
                       node.fontStyle,
                       primaryInk,
-                      fontSize: 16 * node.titleScale,
+                      fontSize: 15.8 * node.titleScale,
                       fontWeight:
                           node.isTitleBold ? FontWeight.w700 : FontWeight.w500,
                     ),
                   ),
                 ),
+                if (payload.items.isNotEmpty) ...<Widget>[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: primaryInk.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '$doneCount/${payload.items.length}',
+                      style: RochyTypography.metadata(
+                        secondaryInk,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 9),
           ],
           Expanded(
             child: ListView(

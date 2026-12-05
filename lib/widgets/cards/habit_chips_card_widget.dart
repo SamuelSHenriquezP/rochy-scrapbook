@@ -40,19 +40,40 @@ class HabitChipsCardWidget extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          BentoAlignedText(
-            payload.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            node: node,
-            style: RochyTypography.resolveCardTitle(
-              node.fontStyle,
-              primaryInk,
-              fontSize: 16 * node.titleScale,
-              fontWeight: node.isTitleBold ? FontWeight.w700 : FontWeight.w500,
-            ),
+          Row(
+            children: <Widget>[
+              Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  color: primaryInk.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 13,
+                  color: primaryInk,
+                ),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: BentoAlignedText(
+                  payload.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  node: node,
+                  style: RochyTypography.resolveCardTitle(
+                    node.fontStyle,
+                    primaryInk,
+                    fontSize: 15.8 * node.titleScale,
+                    fontWeight:
+                        node.isTitleBold ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 9),
           Expanded(
             child: SingleChildScrollView(
               physics: const BouncingScrollPhysics(),
@@ -62,14 +83,14 @@ class HabitChipsCardWidget extends ConsumerWidget {
                 children: payload.habits.map((habit) {
                   return Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
+                      horizontal: 10,
                       vertical: 5,
                     ),
                     decoration: BoxDecoration(
-                      color: primaryInk.withValues(alpha: 0.09),
+                      color: primaryInk.withValues(alpha: 0.075),
                       borderRadius: BorderRadius.circular(999),
                       border: Border.all(
-                        color: primaryInk.withValues(alpha: 0.14),
+                        color: primaryInk.withValues(alpha: 0.15),
                       ),
                     ),
                     child: Text(

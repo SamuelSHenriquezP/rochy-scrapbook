@@ -30,6 +30,12 @@ class CheckListCardWidget extends ConsumerWidget {
     final primaryInk = theme.resolveNodePrimaryInk(node);
     final secondaryInk = theme.resolveNodeSecondaryInk(node);
 
+    final highlightedCount =
+        payload.items.where((item) => item.isHighlighted).length;
+    final accentMark = theme.nodeUsesLightInk(node)
+        ? const Color(0xFFF3C69F)
+        : theme.terracotta;
+
     return BentoCardShell(
       theme: theme,
       node: node,
@@ -43,24 +49,49 @@ class CheckListCardWidget extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           if (payload.title.isNotEmpty) ...<Widget>[
-            SizedBox(
-              width: double.infinity,
-              child: BentoAlignedText(
-                payload.title,
-                maxLines: 2,
-                softWrap: true,
-                overflow: TextOverflow.ellipsis,
-                node: node,
-                style: RochyTypography.resolveCardTitle(
-                  node.fontStyle,
-                  primaryInk,
-                  fontSize: 18.5 * node.titleScale,
-                  fontWeight:
-                      node.isTitleBold ? FontWeight.w600 : FontWeight.w400,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                Expanded(
+                  child: BentoAlignedText(
+                    payload.title,
+                    maxLines: 2,
+                    softWrap: true,
+                    overflow: TextOverflow.ellipsis,
+                    node: node,
+                    style: RochyTypography.resolveCardTitle(
+                      node.fontStyle,
+                      primaryInk,
+                      fontSize: 18 * node.titleScale,
+                      fontWeight:
+                          node.isTitleBold ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
                 ),
-              ),
+                if (payload.items.isNotEmpty) ...<Widget>[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: primaryInk.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '$highlightedCount/${payload.items.length}',
+                      style: RochyTypography.metadata(
+                        secondaryInk,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 9),
           ],
           Expanded(
             child: ListView(
@@ -80,25 +111,27 @@ class CheckListCardWidget extends ConsumerWidget {
                         );
                   },
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    padding: const EdgeInsets.symmetric(vertical: 3.5),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Padding(
-                          padding: const EdgeInsets.only(top: 5),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 220),
-                            width: item.isHighlighted ? 7 : 5,
-                            height: item.isHighlighted ? 7 : 5,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
+                          padding: const EdgeInsets.only(top: 1.5),
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 180),
+                            child: Icon(
+                              item.isHighlighted
+                                  ? Icons.check_circle_rounded
+                                  : Icons.radio_button_unchecked_rounded,
+                              key: ValueKey<bool>(item.isHighlighted),
+                              size: 15,
                               color: item.isHighlighted
-                                  ? theme.terracotta
-                                  : primaryInk.withValues(alpha: 0.72),
+                                  ? accentMark
+                                  : primaryInk.withValues(alpha: 0.42),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 9),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: AnimatedDefaultTextStyle(
                             duration: const Duration(milliseconds: 200),

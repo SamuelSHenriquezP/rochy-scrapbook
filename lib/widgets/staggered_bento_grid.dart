@@ -34,6 +34,7 @@ import 'cards/quote_card_widget.dart';
 import 'cards/sketch_doodle_card_widget.dart';
 import 'cards/video_memory_card_widget.dart';
 import 'cards/wardrobe_closet_card_widget.dart';
+import 'editors/card_extras_sheets.dart';
 import 'editors/node_editor_sheet.dart';
 
 /// Constructor polimórfico compartido entre el lienzo principal y la vista
@@ -878,12 +879,27 @@ class _StaggeredBentoGridState extends ConsumerState<StaggeredBentoGrid>
                             ref
                                 .read(bentoCanvasProvider.notifier)
                                 .clearNodeFocus();
-                            _openPartnerReplyDialog(
+                            showCardNotesAndReactionsSheet(
                               context,
+                              ref,
                               target,
-                              canvas,
-                              theme,
                             );
+                          },
+                    onTransfer: menuLocked
+                        ? null
+                        : () {
+                            ref
+                                .read(bentoCanvasProvider.notifier)
+                                .clearNodeFocus();
+                            showTransferNodeSheet(context, ref, target);
+                          },
+                    onExportImage: menuLocked
+                        ? null
+                        : () {
+                            ref
+                                .read(bentoCanvasProvider.notifier)
+                                .clearNodeFocus();
+                            showExportCardImageSheet(context, ref, target);
                           },
                     onToggleSurprise: menuLocked
                         ? null
@@ -1439,6 +1455,8 @@ class _FloatingWidgetActionList extends StatelessWidget {
     required this.onConnect,
     required this.onFavorite,
     this.onPartnerReply,
+    this.onTransfer,
+    this.onExportImage,
     this.onToggleSurprise,
     this.onEdit,
     this.onDelete,
@@ -1452,7 +1470,12 @@ class _FloatingWidgetActionList extends StatelessWidget {
   final bool isLockedSurprise;
   final RochyThemeData theme;
   final VoidCallback onChooseSize, onConnect, onFavorite;
-  final VoidCallback? onPartnerReply, onToggleSurprise, onEdit, onDelete;
+  final VoidCallback? onPartnerReply,
+      onTransfer,
+      onExportImage,
+      onToggleSurprise,
+      onEdit,
+      onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -1601,11 +1624,33 @@ class _FloatingWidgetActionList extends StatelessWidget {
                 if (onPartnerReply != null) ...<Widget>[
                   _VerticalIconAction(
                     icon: Icons.chat_bubble_outline_rounded,
-                    tooltip: 'Nota de pareja',
+                    tooltip: 'Notas y reacciones',
                     color: theme.brandAccent,
                     theme: theme,
-                    highlighted: node.partnerReplyText.trim().isNotEmpty,
+                    highlighted: node.comments.isNotEmpty ||
+                        node.reactions.isNotEmpty ||
+                        node.partnerReplyText.trim().isNotEmpty,
                     onTap: onPartnerReply!,
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                if (onTransfer != null) ...<Widget>[
+                  _VerticalIconAction(
+                    icon: Icons.drive_file_move_outlined,
+                    tooltip: 'Mover o duplicar',
+                    color: theme.espresso,
+                    theme: theme,
+                    onTap: onTransfer!,
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                if (onExportImage != null) ...<Widget>[
+                  _VerticalIconAction(
+                    icon: Icons.ios_share_rounded,
+                    tooltip: 'Compartir imagen',
+                    color: theme.sage,
+                    theme: theme,
+                    onTap: onExportImage!,
                   ),
                   const SizedBox(height: 8),
                 ],

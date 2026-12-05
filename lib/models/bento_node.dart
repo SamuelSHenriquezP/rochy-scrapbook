@@ -337,6 +337,7 @@ class BentoEntity {
     required this.birthDate,
     required this.anniversaryDate,
     this.activeThemeId = 'arena_calida',
+    this.canvasAtmosphere = 'clean',
     this.isCoupleShared = false,
     this.sharingMode = NotebookSharingMode.privateOnly,
     this.ownerAuthorId = '',
@@ -351,6 +352,9 @@ class BentoEntity {
   final DateTime birthDate;
   final DateTime anniversaryDate;
   final String activeThemeId;
+
+  /// Atmósfera sutil opcional del fondo del cuaderno: 'clean', 'dotted', 'lined', 'cover_blur'.
+  final String canvasAtmosphere;
   final bool isCoupleShared;
   final NotebookSharingMode sharingMode;
   final String ownerAuthorId;
@@ -380,6 +384,7 @@ class BentoEntity {
     DateTime? birthDate,
     DateTime? anniversaryDate,
     String? activeThemeId,
+    String? canvasAtmosphere,
     bool? isCoupleShared,
     NotebookSharingMode? sharingMode,
     String? ownerAuthorId,
@@ -399,6 +404,7 @@ class BentoEntity {
       birthDate: birthDate ?? this.birthDate,
       anniversaryDate: anniversaryDate ?? this.anniversaryDate,
       activeThemeId: activeThemeId ?? this.activeThemeId,
+      canvasAtmosphere: canvasAtmosphere ?? this.canvasAtmosphere,
       isCoupleShared: nextCouple,
       sharingMode: nextMode,
       ownerAuthorId: ownerAuthorId ?? this.ownerAuthorId,
@@ -416,6 +422,7 @@ class BentoEntity {
       'birthDate': birthDate.toIso8601String(),
       'anniversaryDate': anniversaryDate.toIso8601String(),
       'activeThemeId': activeThemeId,
+      if (canvasAtmosphere != 'clean') 'canvasAtmosphere': canvasAtmosphere,
       'isCoupleShared': syncsToCloud,
       'sharingMode': sharingMode.name,
       'ownerAuthorId': ownerAuthorId,
@@ -440,6 +447,7 @@ class BentoEntity {
       birthDate: DateTime.parse(json['birthDate'] as String),
       anniversaryDate: DateTime.parse(json['anniversaryDate'] as String),
       activeThemeId: json['activeThemeId'] as String? ?? 'arena_calida',
+      canvasAtmosphere: (json['canvasAtmosphere'] as String? ?? 'clean').trim(),
       isCoupleShared: mode != NotebookSharingMode.privateOnly,
       sharingMode: mode,
       ownerAuthorId: (json['ownerAuthorId'] as String? ?? '').trim(),
@@ -498,6 +506,39 @@ class RochyNotebook {
   }
 }
 
+/// Nota o comentario íntimo guardado dentro de una tarjeta (solo visible al abrir notas).
+@immutable
+class BentoNodeComment {
+  const BentoNodeComment({
+    required this.id,
+    required this.authorId,
+    required this.text,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String authorId;
+  final String text;
+  final DateTime createdAt;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'authorId': authorId,
+        'text': text,
+        'createdAt': createdAt.toUtc().toIso8601String(),
+      };
+
+  factory BentoNodeComment.fromJson(Map<String, dynamic> json) {
+    return BentoNodeComment(
+      id: json['id'] as String? ?? '',
+      authorId: json['authorId'] as String? ?? '',
+      text: json['text'] as String? ?? '',
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
+    );
+  }
+}
+
 /// Nodo polimórfico dentro del lienzo Bento Scrapbook y su grafo relacional.
 @immutable
 class BentoNode {
@@ -530,6 +571,8 @@ class BentoNode {
     this.surpriseUnlockAt,
     this.partnerReplyText = '',
     this.partnerReplyAuthor = '',
+    this.comments = const <BentoNodeComment>[],
+    this.reactions = const <String, String>{},
     this.updatedAt,
   })  : assert(colSpan >= 1 && colSpan <= 2, 'colSpan debe ser 1 o 2'),
         assert(
@@ -561,6 +604,8 @@ class BentoNode {
   final DateTime? surpriseUnlockAt;
   final String partnerReplyText;
   final String partnerReplyAuthor;
+  final List<BentoNodeComment> comments;
+  final Map<String, String> reactions;
   final DateTime? updatedAt;
 
   final List<String> linkedNodeIds;
@@ -719,6 +764,8 @@ class BentoNode {
     bool clearSurpriseUnlockAt = false,
     String? partnerReplyText,
     String? partnerReplyAuthor,
+    List<BentoNodeComment>? comments,
+    Map<String, String>? reactions,
     DateTime? updatedAt,
     List<String>? linkedNodeIds,
     List<String>? tags,
@@ -756,12 +803,28 @@ class BentoNode {
           : (surpriseUnlockAt ?? this.surpriseUnlockAt),
       partnerReplyText: partnerReplyText ?? this.partnerReplyText,
       partnerReplyAuthor: partnerReplyAuthor ?? this.partnerReplyAuthor,
+      comments: comments ?? this.comments,
+      reactions: reactions ?? this.reactions,
       updatedAt: updatedAt ?? this.updatedAt,
       linkedNodeIds: linkedNodeIds ?? this.linkedNodeIds,
       tags: tags ?? this.tags,
       payload: payload ?? this.payload,
       createdAt: createdAt ?? this.createdAt,
     );
+  }
+
+  /// Texto indexable para búsqueda global entre cuadernos.
+  String get searchableText {
+    final parts = <String>[
+      displayTitle,
+      type.displayName,
+      mapPlaceTitle,
+      mapDescription,
+      ...tags,
+      if (partnerReplyText.isNotEmpty) partnerReplyText,
+      for (final c in comments) c.text,
+    ];
+    return parts.join(' ').toLowerCase();
   }
 
   Map<String, dynamic> toJson() {
@@ -792,6 +855,9 @@ class BentoNode {
       'surpriseUnlockAt': surpriseUnlockAt?.toIso8601String(),
       'partnerReplyText': partnerReplyText,
       'partnerReplyAuthor': partnerReplyAuthor,
+      if (comments.isNotEmpty)
+        'comments': comments.map((c) => c.toJson()).toList(),
+      if (reactions.isNotEmpty) 'reactions': reactions,
       'updatedAt': (updatedAt ?? createdAt).toIso8601String(),
       'linkedNodeIds': linkedNodeIds,
       'tags': tags,
@@ -846,6 +912,23 @@ class BentoNode {
           : null,
       partnerReplyText: json['partnerReplyText'] as String? ?? '',
       partnerReplyAuthor: json['partnerReplyAuthor'] as String? ?? '',
+      comments: json['comments'] is List
+          ? (json['comments'] as List<dynamic>)
+              .whereType<Map<dynamic, dynamic>>()
+              .map(
+                (raw) => BentoNodeComment.fromJson(
+                  Map<String, dynamic>.from(raw),
+                ),
+              )
+              .toList()
+          : const <BentoNodeComment>[],
+      reactions: json['reactions'] is Map
+          ? Map<String, String>.from(
+              (json['reactions'] as Map<dynamic, dynamic>).map(
+                (k, v) => MapEntry(k.toString(), v.toString()),
+              ),
+            )
+          : const <String, String>{},
       updatedAt: json['updatedAt'] != null
           ? DateTime.tryParse(json['updatedAt'] as String)
           : null,

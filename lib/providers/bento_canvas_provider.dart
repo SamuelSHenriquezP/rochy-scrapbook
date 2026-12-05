@@ -13,6 +13,7 @@ import '../services/browser_snapshot_store.dart';
 import '../services/rochy_account_service.dart';
 import '../services/rochy_protected_media.dart';
 import '../services/rochy_cloud_sync_service.dart';
+import '../services/rochy_home_widget_service.dart';
 import '../services/rochy_module_history.dart';
 import '../services/rochy_notification_service.dart';
 import '../theme/rochy_theme.dart';
@@ -1083,6 +1084,7 @@ class BentoCanvasNotifier extends Notifier<BentoCanvasState> {
         ),
       );
     }
+    unawaited(RochyHomeWidgetService.syncFromCanvas(state));
   }
 
   void _replaceActiveNotebook(RochyNotebook Function(RochyNotebook) transform) {
@@ -1691,6 +1693,148 @@ class BentoCanvasNotifier extends Notifier<BentoCanvasState> {
     final safeIndex = index.clamp(0, mutable.length);
     mutable.insert(safeIndex, node);
     _replaceActiveNotebook((b) => b.copyWith(nodes: mutable));
+  }
+
+  /// Mueve o duplica una tarjeta hacia otro cuaderno editable.
+  bool transferNodeToNotebook({
+    required String nodeId,
+    required String targetNotebookId,
+    required bool copy,
+  }) {
+    if (state.isActiveNotebookReadOnly) return false;
+    if (targetNotebookId == state.activeNotebookId && !copy) return false;
+    final source = state.nodes.where((n) => n.id == nodeId).firstOrNull;
+    if (source == null || state.isHiddenSurpriseForViewer(source)) return false;
+
+    final targetBook = state.notebooks
+        .where((b) => b.entity.id == targetNotebookId)
+        .firstOrNull;
+    if (targetBook == null || targetBook.entity.isReadOnlyFor(state.viewerAuthor)) {
+      return false;
+    }
+
+    final now = DateTime.now();
+    final transferred = source.copyWith(
+      id: 'node_xf_${now.microsecondsSinceEpoch}',
+      linkedNodeIds: const <String>[],
+      updatedAt: now,
+    );
+
+    final nextDeleted = Set<String>.of(state.deletedNodeIds);
+    if (!copy) {
+      nextDeleted.add(nodeId);
+    }
+
+    final updatedBooks = state.notebooks.map((book) {
+      if (book.entity.id == state.activeNotebookId && !copy) {
+        final remaining = book.nodes
+            .where((n) => n.id != nodeId)
+            .map(
+              (n) => n.linkedNodeIds.contains(nodeId)
+                  ? n.copyWith(
+                      linkedNodeIds: n.linkedNodeIds
+                          .where((id) => id != nodeId)
+                          .toList(),
+                    )
+                  : n,
+            )
+            .toList(growable: false);
+        return book.copyWith(nodes: remaining, orderUpdatedAt: now);
+      }
+      if (book.entity.id == targetNotebookId) {
+        return book.copyWith(
+          nodes: <BentoNode>[...book.nodes, transferred],
+          orderUpdatedAt: now,
+        );
+      }
+      return book;
+    }).toList(growable: false);
+
+    state = state.copyWith(
+      notebooks: updatedBooks,
+      deletedNodeIds: nextDeleted,
+      clearSelectedNode: !copy && state.selectedNodeId == nodeId,
+      clearActiveWidget: !copy && state.activeWidgetId == nodeId,
+    );
+    _persist();
+    _scheduleAutoCloudSync();
+    return true;
+  }
+
+  /// Añade un comentario íntimo dentro de una tarjeta (solo visible en su hoja de notas).
+  void addNodeComment({
+    required String nodeId,
+    required String text,
+  }) {
+    final clean = text.trim();
+    if (clean.isEmpty) return;
+    final target = state.nodes.where((n) => n.id == nodeId).firstOrNull;
+    if (target == null || state.isHiddenSurpriseForViewer(target)) return;
+    final now = DateTime.now();
+    final comment = BentoNodeComment(
+      id: 'cmt_${now.microsecondsSinceEpoch}',
+      authorId: state.viewerAuthor,
+      text: clean,
+      createdAt: now,
+    );
+    final updated = target.copyWith(
+      comments: <BentoNodeComment>[...target.comments, comment],
+      updatedAt: now,
+    );
+    _replaceActiveNotebook(
+      (b) => b.copyWith(
+        nodes: b.nodes
+            .map((n) => n.id == nodeId ? updated : n)
+            .toList(growable: false),
+      ),
+    );
+  }
+
+  void deleteNodeComment({
+    required String nodeId,
+    required String commentId,
+  }) {
+    final target = state.nodes.where((n) => n.id == nodeId).firstOrNull;
+    if (target == null || state.isHiddenSurpriseForViewer(target)) return;
+    final updated = target.copyWith(
+      comments: target.comments
+          .where((c) => c.id != commentId)
+          .toList(growable: false),
+      updatedAt: DateTime.now(),
+    );
+    _replaceActiveNotebook(
+      (b) => b.copyWith(
+        nodes: b.nodes
+            .map((n) => n.id == nodeId ? updated : n)
+            .toList(growable: false),
+      ),
+    );
+  }
+
+  /// Alterna una reacción rápida de la persona actual dentro de una tarjeta.
+  void toggleNodeReaction({
+    required String nodeId,
+    required String emoji,
+  }) {
+    final target = state.nodes.where((n) => n.id == nodeId).firstOrNull;
+    if (target == null || state.isHiddenSurpriseForViewer(target)) return;
+    final nextReactions = Map<String, String>.of(target.reactions);
+    if (nextReactions[state.viewerAuthor] == emoji) {
+      nextReactions.remove(state.viewerAuthor);
+    } else {
+      nextReactions[state.viewerAuthor] = emoji;
+    }
+    final updated = target.copyWith(
+      reactions: nextReactions,
+      updatedAt: DateTime.now(),
+    );
+    _replaceActiveNotebook(
+      (b) => b.copyWith(
+        nodes: b.nodes
+            .map((n) => n.id == nodeId ? updated : n)
+            .toList(growable: false),
+      ),
+    );
   }
 
   void setPartnerAvatar({

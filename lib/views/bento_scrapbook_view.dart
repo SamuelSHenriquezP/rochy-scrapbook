@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import '../theme/rochy_theme.dart';
 import '../widgets/bento_order_picker.dart';
 import '../widgets/editors/couple_sync_sheet.dart';
 import '../widgets/editors/entity_editor_sheet.dart';
+import '../widgets/editors/global_search_sheet.dart';
 import '../widgets/editors/module_picker_sheet.dart';
 import '../widgets/editors/node_editor_sheet.dart';
 import '../widgets/editors/notebook_switcher_sheet.dart';
@@ -41,17 +43,11 @@ class BentoScrapbookView extends ConsumerWidget {
       ),
       child: Scaffold(
         backgroundColor: theme.canvasBackground,
-        body: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: <Color>[
-                theme.canvasBackground,
-                theme.canvasSecondary,
-              ],
-            ),
-          ),
+        extendBody: true,
+        body: _CanvasAtmosphereBackdrop(
+          theme: theme,
+          atmosphere: canvas.entity.canvasAtmosphere,
+          coverImageUrl: canvas.entity.coverImageUrl,
           child: SafeArea(
             bottom: false,
             child: GestureDetector(
@@ -277,22 +273,33 @@ class _HomeScrapbookTab extends ConsumerWidget {
           SliverFillRemaining(
             hasScrollBody: false,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: <Widget>[
-                  Icon(
-                    canvas.isNosotrosActive
-                        ? Icons.favorite_border_rounded
-                        : Icons.dashboard_customize_rounded,
-                    size: 46,
-                    color: theme.brandAccent.withValues(alpha: 0.7),
+                  Container(
+                    width: 78,
+                    height: 78,
+                    decoration: BoxDecoration(
+                      color: theme.brandAccent.withValues(alpha: 0.10),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: theme.brandAccent.withValues(alpha: 0.22),
+                      ),
+                    ),
+                    child: Icon(
+                      canvas.isNosotrosActive
+                          ? Icons.favorite_rounded
+                          : Icons.auto_awesome_mosaic_rounded,
+                      size: 34,
+                      color: theme.brandAccent,
+                    ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 18),
                   Text(
                     canvas.isNosotrosActive
                         ? 'Lienzo compartido para ${canvas.partnerBName} & ${canvas.partnerAName}'
-                        : 'Lienzo en blanco para ${canvas.entity.name}',
+                        : 'Tu lienzo de ${canvas.entity.name} está listo',
                     textAlign: TextAlign.center,
                     style: RochyTypography.cardSerifTitle(
                       theme.inkPrimary,
@@ -302,45 +309,32 @@ class _HomeScrapbookTab extends ConsumerWidget {
                   const SizedBox(height: 8),
                   Text(
                     canvas.isNosotrosActive
-                        ? 'Agreguen citas, lugares en el mapa, fotos, promesas o sorpresas selladas entre ustedes.'
+                        ? 'Agreguen fotos, lugares, promesas, cartas o preguntas para llenar este espacio juntos.'
                         : (canvas.isTalkingAboutHim
-                            ? 'Arma su perfil vivo eligiendo módulos: fotos, citas, cafés favoritos, cartas, tallas o lugares de él.'
-                            : 'Arma su perfil vivo eligiendo módulos: fotos, citas, cafés favoritos, cartas, colores o lugares.'),
+                            ? 'Elige los módulos que quieras: fotos, frases, cafés favoritos, cartas, tallas o lugares de él.'
+                            : 'Elige los módulos que quieras: fotos, frases, cafés favoritos, cartas, colores o lugares.'),
                     textAlign: TextAlign.center,
                     style: RochyTypography.sansBody(
                       theme.inkSecondary,
                       fontSize: 13.5,
+                      height: 1.45,
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 22),
                   if (!canvas.isActiveNotebookReadOnly)
                     FilledButton.icon(
                       style: FilledButton.styleFrom(
                         backgroundColor: theme.brandAccent,
                         foregroundColor: const Color(0xFFFAF7F2),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 13,
+                          horizontal: 22,
+                          vertical: 13.5,
                         ),
                         shape: const StadiumBorder(),
                       ),
                       onPressed: () => _openAddModule(context, ref),
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('Elegir primer módulo'),
-                    ),
-                  const SizedBox(height: 10),
-                  if (!canvas.isActiveNotebookReadOnly)
-                    TextButton(
-                      onPressed: () => ref
-                          .read(bentoCanvasProvider.notifier)
-                          .restoreStarterTemplate(),
-                      child: Text(
-                        'Cargar plantilla de inspiración',
-                        style: RochyTypography.sansTitle(
-                          theme.inkSecondary,
-                          fontSize: 12.5,
-                        ),
-                      ),
+                      icon: const Icon(Icons.add_rounded, size: 19),
+                      label: const Text('Añadir primer módulo'),
                     ),
                 ],
               ),
@@ -428,6 +422,7 @@ class _HomeScrapbookTab extends ConsumerWidget {
               ),
             ),
         ],
+        const SliverToBoxAdapter(child: SizedBox(height: 92)),
       ],
     );
   }
@@ -712,21 +707,125 @@ class _MomentsGraphTab extends ConsumerWidget {
             ? canvas.nodes.where((n) => n.isFavorite).toList()
             : canvas.nodes.where((n) => n.tags.contains(activeTag)).toList();
 
+    final now = DateTime.now();
+    final onThisDay = <({RochyNotebook book, BentoNode node})>[];
+    for (final book in canvas.visibleNotebooks) {
+      for (final node in book.nodes) {
+        if (canvas.isHiddenSurpriseForViewer(node)) continue;
+        final created = node.createdAt.toLocal();
+        if (created.day == now.day &&
+            created.month == now.month &&
+            created.year < now.year) {
+          onThisDay.add((book: book, node: node));
+        }
+      }
+    }
+
     return ListView(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 108),
       children: <Widget>[
-        Text(
-          'Momentos & Hilos',
-          style: RochyTypography.brandTitle(theme.brandAccent).copyWith(
-            fontSize: 25,
-          ),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                'Momentos & Hilos',
+                style: RochyTypography.brandTitle(theme.brandAccent).copyWith(
+                  fontSize: 25,
+                ),
+              ),
+            ),
+            IconButton.outlined(
+              tooltip: 'Buscar en todos los cuadernos',
+              style: IconButton.styleFrom(
+                foregroundColor: theme.brandAccent,
+                side: BorderSide(color: theme.borderTint),
+                backgroundColor: theme.ivorySurface,
+              ),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                showGlobalSearchSheet(context, ref);
+              },
+              icon: const Icon(Icons.search_rounded, size: 20),
+            ),
+          ],
         ),
         const SizedBox(height: 4),
         Text(
           'Explora cómo se entrelazan sus hábitos, lugares y frases.',
           style: RochyTypography.sansBody(theme.inkSecondary, fontSize: 13),
         ),
+        if (onThisDay.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: theme.ivorySurface,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: theme.terracotta.withValues(alpha: 0.30),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 16,
+                      color: theme.terracotta,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Un día como hoy',
+                      style: RochyTypography.sansTitle(
+                        theme.terracotta,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                for (final item in onThisDay.take(3))
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      final notifier = ref.read(bentoCanvasProvider.notifier);
+                      notifier.switchNotebook(item.book.entity.id);
+                      notifier.setTabIndex(0);
+                      notifier.toggleNodeFocus(item.node.id);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              '${item.node.displayTitle} (${item.node.createdAt.year})',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: RochyTypography.sansBody(
+                                theme.inkPrimary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 16,
+                            color: theme.inkSecondary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 14),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -1059,60 +1158,220 @@ class _SettingsThemesTab extends ConsumerWidget {
         ? canvas.partnerBName.substring(0, 1).toUpperCase()
         : 'R';
 
+    final activeInitial = canvas.viewerAuthor == 'rochy' ? initB : initA;
+    final activeAccent =
+        canvas.viewerAuthor == 'rochy' ? theme.terracotta : theme.espresso;
+
     return ListView(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 108),
       children: <Widget>[
-        Text(
-          'Cuaderno & Estilo',
-          style: RochyTypography.brandTitle(theme.brandAccent).copyWith(
-            fontSize: 25,
-          ),
+        // Encabezado limpio con acceso rápido a cuadernos
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                'Ajustes',
+                style: RochyTypography.brandTitle(theme.brandAccent).copyWith(
+                  fontSize: 27,
+                ),
+              ),
+            ),
+            InkWell(
+              borderRadius: BorderRadius.circular(999),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                showNotebookSwitcherSheet(context, ref);
+              },
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: theme.ivorySurface,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: theme.borderTint),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(
+                      Icons.bookmarks_rounded,
+                      size: 14,
+                      color: theme.brandAccent,
+                    ),
+                    const SizedBox(width: 6),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 125),
+                      child: Text(
+                        entity.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: RochyTypography.metadata(
+                          theme.inkPrimary,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 16,
+                      color: theme.inkSecondary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
 
-        // Identidad en este teléfono (Sam o Rochy), foto de perfil y Sala de Pareja
+        // 1. Perfil y Sincronización (tarjeta unificada, sin duplicados)
+        _SettingsSectionLabel(
+          title: 'Perfil y sincronización',
+          theme: theme,
+        ),
+        const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: theme.ivorySurface,
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
-              color: theme.terracotta.withValues(alpha: 0.28),
+              color: theme.terracotta.withValues(alpha: 0.24),
             ),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: const Color(0xFF2D1E16).withValues(alpha: 0.05),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  Icon(
-                    Icons.favorite_rounded,
-                    size: 16,
-                    color: theme.terracotta,
+                  GestureDetector(
+                    onTap: () => _pickProfilePhoto(
+                      context,
+                      ref,
+                      canvas.viewerAuthor,
+                      theme,
+                    ),
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: <Widget>[
+                        Container(
+                          width: 52,
+                          height: 52,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: activeAccent.withValues(alpha: 0.14),
+                            border: Border.all(
+                              color: activeAccent.withValues(alpha: 0.45),
+                              width: 1.6,
+                            ),
+                          ),
+                          child: ClipOval(
+                            child: activeAvatar.trim().isNotEmpty
+                                ? EditorialImage(
+                                    imageUrl: activeAvatar,
+                                    fit: BoxFit.cover,
+                                    fallbackScene:
+                                        EditorialFallbackScene.cafeSunlit,
+                                  )
+                                : Center(
+                                    child: Text(
+                                      activeInitial,
+                                      style: RochyTypography.cardSerifTitle(
+                                        activeAccent,
+                                        fontSize: 22,
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        Positioned(
+                          right: -2,
+                          bottom: -2,
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              color: theme.brandAccent,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: theme.ivorySurface,
+                                width: 1.8,
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.camera_alt_rounded,
+                              size: 11,
+                              color: Color(0xFFFAF7F2),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 13),
                   Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          '${canvas.partnerAName} y ${canvas.partnerBName}',
+                          style: RochyTypography.cardSerifTitle(
+                            theme.inkPrimary,
+                            fontSize: 18,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Usando este teléfono como ${canvas.viewerDisplayName}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: RochyTypography.metadata(
+                            theme.inkSecondary,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: theme.brandAccent,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => _pickProfilePhoto(
+                      context,
+                      ref,
+                      canvas.viewerAuthor,
+                      theme,
+                    ),
                     child: Text(
-                      '¿Quién usa este teléfono?',
-                      style: RochyTypography.sansTitle(
-                        theme.inkPrimary,
-                        fontSize: 14.5,
+                      activeAvatar.trim().isNotEmpty ? 'Foto' : 'Añadir foto',
+                      style: RochyTypography.metadata(
+                        theme.brandAccent,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
-              Text(
-                'Define si eres ${canvas.partnerAName} o ${canvas.partnerBName} para firmar tarjetas, revelar sorpresas y recibir avisos de tu pareja.',
-                style: RochyTypography.sansBody(
-                  theme.inkSecondary,
-                  fontSize: 12,
-                  height: 1.35,
-                ),
-              ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               Row(
                 children: <Widget>[
                   Expanded(
@@ -1152,47 +1411,20 @@ class _SettingsThemesTab extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: theme.brandAccent,
                     foregroundColor: const Color(0xFFFAF7F2),
-                    padding: const EdgeInsets.symmetric(vertical: 10.5),
-                    shape: const StadiumBorder(),
-                  ),
-                  onPressed: () => _pickProfilePhoto(
-                    context,
-                    ref,
-                    canvas.viewerAuthor,
-                    theme,
-                  ),
-                  icon: const Icon(Icons.camera_alt_rounded, size: 16),
-                  label: Text(
-                    activeAvatar.trim().isNotEmpty
-                        ? 'Cambiar mi foto de perfil (${canvas.viewerDisplayName})'
-                        : 'Elegir mi foto de perfil (${canvas.viewerDisplayName})',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: theme.brandAccent,
-                    side: BorderSide(
-                      color: theme.brandAccent.withValues(alpha: 0.45),
-                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 11.5),
                     shape: const StadiumBorder(),
                   ),
                   onPressed: () => showCoupleSyncSheet(context, ref),
-                  icon: const Icon(Icons.sync_rounded, size: 16),
+                  icon: const Icon(Icons.sync_rounded, size: 17),
                   label: Text(
-                    '${canvas.partnerAName} y ${canvas.partnerBName} · Sincronizar y Drive',
+                    'Sincronizar con ${canvas.otherPartnerDisplayName} y Drive',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -1201,20 +1433,25 @@ class _SettingsThemesTab extends ConsumerWidget {
             ],
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 20),
 
-        // Tarjeta de entidad (Sujeto central del Memory Graph)
+        // 2. Cuaderno activo
+        _SettingsSectionLabel(
+          title: 'Cuaderno activo',
+          theme: theme,
+        ),
+        const SizedBox(height: 8),
         Container(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: theme.ivorySurface,
             borderRadius: BorderRadius.circular(24),
             border: Border.all(color: theme.borderTint),
             boxShadow: <BoxShadow>[
               BoxShadow(
-                color: const Color(0xFF2D1E16).withValues(alpha: 0.06),
-                blurRadius: 16,
-                offset: const Offset(0, 6),
+                color: const Color(0xFF2D1E16).withValues(alpha: 0.04),
+                blurRadius: 14,
+                offset: const Offset(0, 5),
               ),
             ],
           ),
@@ -1227,58 +1464,89 @@ class _SettingsThemesTab extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(14),
                     child: Image.asset(
                       'assets/icon/us_wave.png',
-                      width: 50,
-                      height: 50,
+                      width: 46,
+                      height: 46,
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stackTrace) {
                         return CircleAvatar(
-                          radius: 24,
+                          radius: 23,
                           backgroundColor:
                               theme.terracotta.withValues(alpha: 0.16),
                           child: Text(
-                            entity.name.substring(0, 1),
+                            entity.name.isNotEmpty
+                                ? entity.name.substring(0, 1)
+                                : 'U',
                             style: RochyTypography.cardSerifTitle(
                               theme.brandAccent,
-                              fontSize: 22,
+                              fontSize: 20,
                             ),
                           ),
                         );
                       },
                     ),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Text(
                           entity.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: RochyTypography.cardSerifTitle(
                             theme.inkPrimary,
-                            fontSize: 20,
+                            fontSize: 18.5,
                           ),
                         ),
                         Text(
-                          entity.subtitle,
+                          entity.subtitle.isNotEmpty
+                              ? entity.subtitle
+                              : '${canvas.nodes.length} tarjeta(s) en este cuaderno',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: RochyTypography.metadata(
                             theme.inkSecondary,
-                            fontSize: 12,
+                            fontSize: 11.5,
                           ),
                         ),
                       ],
                     ),
                   ),
+                  if (canvas.isActiveNotebookReadOnly)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.inkSecondary.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        'Solo vista',
+                        style: RochyTypography.metadata(
+                          theme.inkSecondary,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                 ],
               ),
-              const SizedBox(height: 12),
-              Text(
-                entity.shortBio,
-                style: RochyTypography.sansBody(
-                  theme.inkSecondary,
-                  fontSize: 13.5,
-                  height: 1.45,
+              if (entity.shortBio.trim().isNotEmpty) ...<Widget>[
+                const SizedBox(height: 10),
+                Text(
+                  entity.shortBio,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: RochyTypography.sansBody(
+                    theme.inkSecondary,
+                    fontSize: 12.8,
+                    height: 1.4,
+                  ),
                 ),
-              ),
+              ],
               const SizedBox(height: 14),
               Row(
                 children: <Widget>[
@@ -1289,22 +1557,37 @@ class _SettingsThemesTab extends ConsumerWidget {
                         side: BorderSide(
                           color: theme.brandAccent.withValues(alpha: 0.45),
                         ),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
                         shape: const StadiumBorder(),
                       ),
                       onPressed: canvas.isActiveNotebookReadOnly
                           ? null
                           : () => showEntityEditorSheet(context, ref),
                       icon: const Icon(Icons.edit_rounded, size: 15),
-                      label: const Text('Editar persona'),
+                      label: const Text('Editar'),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
+                        foregroundColor: theme.inkPrimary,
+                        side: BorderSide(color: theme.borderTint),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: const StadiumBorder(),
+                      ),
+                      onPressed: () => showNotebookSwitcherSheet(context, ref),
+                      icon: const Icon(Icons.bookmarks_rounded, size: 15),
+                      label: const Text('Cuadernos'),
+                    ),
+                  ),
+                  if (!canvas.isActiveNotebookReadOnly) ...<Widget>[
+                    const SizedBox(width: 8),
+                    IconButton.outlined(
+                      tooltip: 'Vaciar cuaderno',
+                      style: IconButton.styleFrom(
                         foregroundColor: theme.inkSecondary,
                         side: BorderSide(color: theme.borderTint),
-                        shape: const StadiumBorder(),
                       ),
                       onPressed: () async {
                         final confirm = await showDialog<bool>(
@@ -1312,14 +1595,14 @@ class _SettingsThemesTab extends ConsumerWidget {
                           builder: (dialogContext) => AlertDialog(
                             backgroundColor: theme.ivorySurface,
                             title: Text(
-                              '¿Vaciar el lienzo actual?',
+                              '¿Vaciar este cuaderno?',
                               style: RochyTypography.cardSerifTitle(
                                 theme.inkPrimary,
                                 fontSize: 18,
                               ),
                             ),
                             content: const Text(
-                              'Se quitarán las tarjetas de este cuaderno para que empieces desde cero. Siempre puedes restaurar la plantilla o crear otro cuaderno.',
+                              'Se quitarán todas las tarjetas de este cuaderno para dejar el lienzo en blanco.',
                             ),
                             actions: <Widget>[
                               TextButton(
@@ -1330,6 +1613,7 @@ class _SettingsThemesTab extends ConsumerWidget {
                               FilledButton(
                                 style: FilledButton.styleFrom(
                                   backgroundColor: theme.terracotta,
+                                  foregroundColor: const Color(0xFFFAF7F2),
                                 ),
                                 onPressed: () =>
                                     Navigator.of(dialogContext).pop(true),
@@ -1344,113 +1628,204 @@ class _SettingsThemesTab extends ConsumerWidget {
                           ref.read(bentoCanvasProvider.notifier).setTabIndex(0);
                         }
                       },
-                      icon: const Icon(Icons.layers_clear_rounded, size: 15),
-                      label: const Text('Lienzo en blanco'),
+                      icon: const Icon(Icons.layers_clear_rounded, size: 17),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ],
           ),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 20),
 
-        Text(
-          'Atmósfera cromática',
-          style: RochyTypography.cardSerifTitle(theme.inkPrimary, fontSize: 18),
-        ),
-        const SizedBox(height: 10),
-        ...RochyThemes.all.map((candidate) {
-          final isActive = candidate.id == theme.id;
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: () {
-                HapticFeedback.selectionClick();
-                ref
-                    .read(bentoCanvasProvider.notifier)
-                    .selectTheme(candidate.id);
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: theme.ivorySurface,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isActive ? theme.brandAccent : theme.borderTint,
-                    width: isActive ? 1.8 : 1.0,
-                  ),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    // Muestras de paleta
-                    Row(
-                      children: <Color>[
-                        candidate.canvasBackground,
-                        candidate.terracotta,
-                        candidate.sage,
-                        candidate.espresso,
-                      ].map((swatch) {
-                        return Container(
-                          width: 18,
-                          height: 18,
-                          margin: const EdgeInsets.only(right: 4),
-                          decoration: BoxDecoration(
-                            color: swatch,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: Colors.black.withValues(alpha: 0.12),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            candidate.name,
-                            style: RochyTypography.sansTitle(
-                              theme.inkPrimary,
-                              fontSize: 14,
-                            ),
-                          ),
-                          Text(
-                            candidate.description,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: RochyTypography.metadata(
-                              theme.inkSecondary,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (isActive)
-                      Icon(
-                        Icons.check_circle_rounded,
-                        color: theme.brandAccent,
-                        size: 20,
-                      ),
-                  ],
-                ),
+        // 3. Atmósfera cromática (carrusel compacto de vistas previas)
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: <Widget>[
+            _SettingsSectionLabel(
+              title: 'Atmósfera cromática',
+              theme: theme,
+            ),
+            Text(
+              theme.name,
+              style: RochyTypography.metadata(
+                theme.brandAccent,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
               ),
             ),
-          );
-        }),
-        const SizedBox(height: 14),
+          ],
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 120,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            itemCount: RochyThemes.all.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (context, index) {
+              final candidate = RochyThemes.all[index];
+              final isActive = candidate.id == theme.id;
+              return GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  ref
+                      .read(bentoCanvasProvider.notifier)
+                      .selectTheme(candidate.id);
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  width: 114,
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: theme.ivorySurface,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: isActive ? theme.brandAccent : theme.borderTint,
+                      width: isActive ? 2.0 : 1.0,
+                    ),
+                    boxShadow: isActive
+                        ? <BoxShadow>[
+                            BoxShadow(
+                              color:
+                                  theme.brandAccent.withValues(alpha: 0.16),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      // Mini vista previa del lienzo bento
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: candidate.canvasBackground,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: Colors.black.withValues(alpha: 0.08),
+                            ),
+                          ),
+                          child: Stack(
+                            children: <Widget>[
+                              Row(
+                                children: <Widget>[
+                                  Expanded(
+                                    flex: 3,
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: candidate.ivorySurface,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Column(
+                                      children: <Widget>[
+                                        Expanded(
+                                          child: Container(
+                                            decoration: BoxDecoration(
+                                              color: candidate.terracotta,
+                                              borderRadius:
+                                                  BorderRadius.circular(5),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Expanded(
+                                          child: Container(
+                                            decoration: BoxDecoration(
+                                              color: candidate.sage,
+                                              borderRadius:
+                                                  BorderRadius.circular(5),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (isActive)
+                                Positioned(
+                                  right: 0,
+                                  top: 0,
+                                  child: Container(
+                                    width: 18,
+                                    height: 18,
+                                    decoration: BoxDecoration(
+                                      color: candidate.brandAccent,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.check_rounded,
+                                      size: 12,
+                                      color: Color(0xFFFAF7F2),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        candidate.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: RochyTypography.sansTitle(
+                          theme.inkPrimary,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Row(
+                        children: <Color>[
+                          candidate.terracotta,
+                          candidate.sage,
+                          candidate.espresso,
+                        ].map((swatch) {
+                          return Container(
+                            width: 10,
+                            height: 10,
+                            margin: const EdgeInsets.only(right: 4),
+                            decoration: BoxDecoration(
+                              color: swatch,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.black.withValues(alpha: 0.10),
+                                width: 0.7,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 20),
 
-        // Ajustes táctiles y de lectura
+        // 4. Lectura y privacidad
+        _SettingsSectionLabel(
+          title: 'Lectura y privacidad',
+          theme: theme,
+        ),
+        const SizedBox(height: 8),
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           decoration: BoxDecoration(
             color: theme.ivorySurface,
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(24),
             border: Border.all(color: theme.borderTint),
           ),
           child: Material(
@@ -1460,18 +1835,31 @@ class _SettingsThemesTab extends ConsumerWidget {
                 SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
                   activeTrackColor: theme.brandAccent,
+                  secondary: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: theme.brandAccent.withValues(alpha: 0.11),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.texture_rounded,
+                      size: 17,
+                      color: theme.brandAccent,
+                    ),
+                  ),
                   title: Text(
-                    'Micro-textura de papel artesanal',
+                    'Textura de papel artesanal',
                     style: RochyTypography.sansTitle(
                       theme.inkPrimary,
                       fontSize: 13.5,
                     ),
                   ),
                   subtitle: Text(
-                    'Agrega grano sutil de fibra sobre cada tarjeta',
+                    'Grano sutil de fibra sobre cada tarjeta',
                     style: RochyTypography.metadata(
                       theme.inkSecondary,
-                      fontSize: 11.5,
+                      fontSize: 11.2,
                     ),
                   ),
                   value: canvas.showPaperGrain,
@@ -1482,10 +1870,23 @@ class _SettingsThemesTab extends ConsumerWidget {
                         .togglePaperGrain(value);
                   },
                 ),
-                const Divider(height: 18),
+                Divider(height: 14, color: theme.borderTint),
                 SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
                   activeTrackColor: theme.brandAccent,
+                  secondary: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: theme.terracotta.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.fingerprint_rounded,
+                      size: 18,
+                      color: theme.terracotta,
+                    ),
+                  ),
                   title: Text(
                     'Bloqueo privado (Huella / Face ID)',
                     style: RochyTypography.sansTitle(
@@ -1494,10 +1895,10 @@ class _SettingsThemesTab extends ConsumerWidget {
                     ),
                   ),
                   subtitle: Text(
-                    'Protege tu cuaderno al abrir la aplicación',
+                    'Protege tus cuadernos al abrir la app',
                     style: RochyTypography.metadata(
                       theme.inkSecondary,
-                      fontSize: 11.5,
+                      fontSize: 11.2,
                     ),
                   ),
                   value: canvas.isBiometricEnabled,
@@ -1521,26 +1922,54 @@ class _SettingsThemesTab extends ConsumerWidget {
                     }
                   },
                 ),
-                const Divider(height: 18),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: <Widget>[
-                    Text(
-                      'Escala tipográfica',
-                      style: RochyTypography.sansTitle(
-                        theme.inkPrimary,
-                        fontSize: 13.5,
+                Divider(height: 14, color: theme.borderTint),
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, bottom: 2),
+                  child: Row(
+                    children: <Widget>[
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: theme.sage.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          Icons.text_fields_rounded,
+                          size: 17,
+                          color: theme.sage,
+                        ),
                       ),
-                    ),
-                    Text(
-                      '${(canvas.textScaleFactor * 100).round()}%',
-                      style: RochyTypography.metadata(
-                        theme.brandAccent,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(
+                          'Tamaño de letra',
+                          style: RochyTypography.sansTitle(
+                            theme.inkPrimary,
+                            fontSize: 13.5,
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.brandAccent.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '${(canvas.textScaleFactor * 100).round()}%',
+                          style: RochyTypography.metadata(
+                            theme.brandAccent,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 Slider(
                   value: canvas.textScaleFactor,
@@ -1554,29 +1983,20 @@ class _SettingsThemesTab extends ConsumerWidget {
                         .setTextScaleFactor(value);
                   },
                 ),
-                const SizedBox(height: 6),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: theme.inkSecondary,
-                      side: BorderSide(color: theme.borderTint),
-                      shape: const StadiumBorder(),
-                    ),
-                    onPressed: () => showNotebookSwitcherSheet(context, ref),
-                    icon: const Icon(Icons.bookmarks_rounded, size: 16),
-                    label: const Text('Cambiar o crear otro cuaderno'),
-                  ),
-                ),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 18),
-        _CoupleSettingsCard(theme: theme),
-        const SizedBox(height: 18),
+        const SizedBox(height: 20),
+
+        // 5. Respaldos portables
+        _SettingsSectionLabel(
+          title: 'Respaldos',
+          theme: theme,
+        ),
+        const SizedBox(height: 8),
         _PortableBackupCard(theme: theme),
-        const SizedBox(height: 18),
+        const SizedBox(height: 20),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
           decoration: BoxDecoration(
@@ -1612,6 +2032,31 @@ class _SettingsThemesTab extends ConsumerWidget {
   }
 }
 
+class _SettingsSectionLabel extends StatelessWidget {
+  const _SettingsSectionLabel({
+    required this.title,
+    required this.theme,
+  });
+
+  final String title;
+  final RochyThemeData theme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(
+        title.toUpperCase(),
+        style: RochyTypography.metadata(
+          theme.inkSecondary,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ).copyWith(letterSpacing: 0.8),
+      ),
+    );
+  }
+}
+
 /// Barra de navegación inferior minimalista idéntica al lenguaje visual de Rochy.
 class _MinimalBottomNavBar extends StatelessWidget {
   const _MinimalBottomNavBar({
@@ -1628,22 +2073,22 @@ class _MinimalBottomNavBar extends StatelessWidget {
     (
       icon: Icons.home_outlined,
       activeIcon: Icons.home_rounded,
-      label: 'Home',
+      label: 'Inicio',
     ),
     (
       icon: Icons.photo_library_outlined,
       activeIcon: Icons.photo_library_rounded,
-      label: 'Moments',
+      label: 'Momentos',
     ),
     (
       icon: Icons.location_on_outlined,
       activeIcon: Icons.location_on_rounded,
-      label: 'Map',
+      label: 'Mapa',
     ),
     (
       icon: Icons.settings_outlined,
       activeIcon: Icons.settings_rounded,
-      label: 'Settings',
+      label: 'Ajustes',
     ),
     (
       icon: Icons.calendar_month_outlined,
@@ -1654,71 +2099,206 @@ class _MinimalBottomNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.navBarBackground.withValues(alpha: 0.97),
-        border: Border(
-          top: BorderSide(
-            color: theme.inkSecondary.withValues(alpha: 0.14),
-            width: 0.8,
-          ),
-        ),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: const Color(0xFF2D1E16).withValues(alpha: 0.05),
-            blurRadius: 12,
-            offset: const Offset(0, -3),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 62,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: List<Widget>.generate(_items.length, (index) {
-              final item = _items[index];
-              final isActive = index == currentIndex;
-              final color = isActive ? theme.brandAccent : theme.inkSecondary;
-
-              return Expanded(
-                child: InkWell(
-                  onTap: () => onSelect(index),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: <Widget>[
-                      AnimatedScale(
-                        duration: const Duration(milliseconds: 180),
-                        scale: isActive ? 1.08 : 1.0,
-                        child: Icon(
-                          isActive ? item.activeIcon : item.icon,
-                          size: 22,
-                          color: color,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        item.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: RochyTypography.metadata(
-                          color,
-                          fontSize: 11,
-                          fontWeight:
-                              isActive ? FontWeight.w600 : FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(30),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.navBarBackground.withValues(alpha: 0.88),
+                borderRadius: BorderRadius.circular(30),
+                border: Border.all(
+                  color: theme.borderTint.withValues(alpha: 0.9),
+                  width: 1.0,
                 ),
-              );
-            }),
+                boxShadow: <BoxShadow>[
+                  BoxShadow(
+                    color: const Color(0xFF2D1E16).withValues(alpha: 0.10),
+                    blurRadius: 22,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: SizedBox(
+                height: 62,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: List<Widget>.generate(_items.length, (index) {
+                    final item = _items[index];
+                    final isActive = index == currentIndex;
+                    final color =
+                        isActive ? theme.brandAccent : theme.inkSecondary;
+
+                    return Expanded(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(24),
+                        onTap: () => onSelect(index),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: <Widget>[
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              curve: Curves.easeOutCubic,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: isActive ? 13 : 6,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isActive
+                                    ? theme.brandAccent.withValues(alpha: 0.14)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Icon(
+                                isActive ? item.activeIcon : item.icon,
+                                size: 20,
+                                color: color,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              item.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: RochyTypography.metadata(
+                                color,
+                                fontSize: 10.4,
+                                fontWeight: isActive
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              ),
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+/// Fondo atmosférico opcional por cuaderno (por defecto 'clean' mantiene el lienzo intacto).
+class _CanvasAtmosphereBackdrop extends StatelessWidget {
+  const _CanvasAtmosphereBackdrop({
+    required this.theme,
+    required this.atmosphere,
+    required this.coverImageUrl,
+    required this.child,
+  });
+
+  final RochyThemeData theme;
+  final String atmosphere;
+  final String coverImageUrl;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final baseGradient = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            theme.canvasBackground,
+            theme.canvasSecondary,
+          ],
+        ),
+      ),
+      child: child,
+    );
+
+    if (atmosphere == 'clean') return baseGradient;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: <Color>[
+                theme.canvasBackground,
+                theme.canvasSecondary,
+              ],
+            ),
+          ),
+        ),
+        if (atmosphere == 'cover_blur' && coverImageUrl.trim().isNotEmpty)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                child: Opacity(
+                  opacity: 0.22,
+                  child: EditorialImage(
+                    imageUrl: coverImageUrl,
+                    fit: BoxFit.cover,
+                    fallbackScene: EditorialFallbackScene.cafeSunlit,
+                  ),
+                ),
+              ),
+            ),
+          )
+        else if (atmosphere == 'dotted' || atmosphere == 'lined')
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _AtmospherePatternPainter(
+                  mode: atmosphere,
+                  color: theme.inkSecondary.withValues(alpha: 0.11),
+                ),
+              ),
+            ),
+          ),
+        child,
+      ],
+    );
+  }
+}
+
+class _AtmospherePatternPainter extends CustomPainter {
+  const _AtmospherePatternPainter({
+    required this.mode,
+    required this.color,
+  });
+
+  final String mode;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 0.8;
+    if (mode == 'dotted') {
+      const gap = 22.0;
+      for (var y = 14.0; y < size.height; y += gap) {
+        for (var x = 14.0; x < size.width; x += gap) {
+          canvas.drawCircle(Offset(x, y), 1.15, paint);
+        }
+      }
+    } else if (mode == 'lined') {
+      const gap = 28.0;
+      for (var y = 24.0; y < size.height; y += gap) {
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _AtmospherePatternPainter oldDelegate) =>
+      oldDelegate.mode != mode || oldDelegate.color != color;
 }
 
 /// Pantalla de bloqueo biométrico íntimo cuando está activado en Ajustes.
@@ -1806,130 +2386,6 @@ class _BiometricLockScreen extends ConsumerWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _CoupleSettingsCard extends ConsumerWidget {
-  const _CoupleSettingsCard({required this.theme});
-
-  final RochyThemeData theme;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final canvas = ref.watch(bentoCanvasProvider);
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: theme.ivorySurface,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: theme.terracotta.withValues(alpha: 0.30),
-        ),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: const Color(0xFF2D1E16).withValues(alpha: 0.05),
-            blurRadius: 14,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: theme.terracotta.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  Icons.favorite_rounded,
-                  color: theme.terracotta,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      '${canvas.partnerAName} y ${canvas.partnerBName}',
-                      style: RochyTypography.cardSerifTitle(
-                        theme.inkPrimary,
-                        fontSize: 17,
-                      ),
-                    ),
-                    Text(
-                      'Identidad actual: Soy ${canvas.viewerDisplayName}',
-                      style: RochyTypography.metadata(
-                        theme.terracotta,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Elige quién está usando este teléfono para firmar tarjetas, proteger sorpresas y fusionar cambios con el teléfono de ${canvas.otherPartnerDisplayName}.',
-            style: RochyTypography.sansBody(
-              theme.inkSecondary,
-              fontSize: 12.8,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: _FilterChipPill(
-                  label: 'Soy ${canvas.partnerAName}',
-                  selected: canvas.viewerAuthor == 'samuel',
-                  theme: theme,
-                  onTap: () => ref
-                      .read(bentoCanvasProvider.notifier)
-                      .setViewerAuthor('samuel'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _FilterChipPill(
-                  label: 'Soy ${canvas.partnerBName}',
-                  selected: canvas.viewerAuthor == 'rochy',
-                  theme: theme,
-                  onTap: () => ref
-                      .read(bentoCanvasProvider.notifier)
-                      .setViewerAuthor('rochy'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: theme.terracotta,
-                foregroundColor: const Color(0xFFFAF7F2),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: const StadiumBorder(),
-              ),
-              onPressed: () => showCoupleSyncSheet(context, ref),
-              icon: const Icon(Icons.sync_rounded, size: 18),
-              label: const Text('Sincronizar tablero con mi pareja'),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -2206,14 +2662,14 @@ class _PortableBackupCardState extends ConsumerState<_PortableBackupCard> {
     final busy = _isExporting || _isImporting;
 
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: theme.ivorySurface,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: theme.borderTint),
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: const Color(0xFF2D1E16).withValues(alpha: 0.05),
+            color: const Color(0xFF2D1E16).withValues(alpha: 0.04),
             blurRadius: 14,
             offset: const Offset(0, 5),
           ),
@@ -2225,16 +2681,16 @@ class _PortableBackupCardState extends ConsumerState<_PortableBackupCard> {
           Row(
             children: <Widget>[
               Container(
-                width: 40,
-                height: 40,
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
-                  color: theme.brandAccent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(13),
+                  color: theme.brandAccent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
                   Icons.archive_rounded,
                   color: theme.brandAccent,
-                  size: 20,
+                  size: 19,
                 ),
               ),
               const SizedBox(width: 12),
@@ -2243,17 +2699,17 @@ class _PortableBackupCardState extends ConsumerState<_PortableBackupCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      'Respaldo completo (.rochy.zip)',
-                      style: RochyTypography.cardSerifTitle(
+                      'Copia completa (.rochy.zip)',
+                      style: RochyTypography.sansTitle(
                         theme.inkPrimary,
-                        fontSize: 17,
+                        fontSize: 14.5,
                       ),
                     ),
                     Text(
-                      '$notebookCount cuaderno(s) · $nodeCount recuerdos · $mediaCount archivo(s) locales',
+                      '$notebookCount cuaderno(s) · $nodeCount tarjetas · $mediaCount archivo(s)',
                       style: RochyTypography.metadata(
                         theme.inkSecondary,
-                        fontSize: 11.5,
+                        fontSize: 11.2,
                       ),
                     ),
                   ],
@@ -2261,105 +2717,92 @@ class _PortableBackupCardState extends ConsumerState<_PortableBackupCard> {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Text(
-            'Empaqueta todos tus cuadernos, fotos, videos y notas de voz en un archivo portable para cambiar de teléfono sin perder nada.',
-            style: RochyTypography.sansBody(
-              theme.inkSecondary,
-              fontSize: 12.8,
-              height: 1.4,
-            ),
-          ),
           const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: theme.brandAccent,
-                foregroundColor: const Color(0xFFFAF7F2),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: const StadiumBorder(),
-              ),
-              onPressed: busy ? null : _handleExport,
-              icon: _isExporting
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Color(0xFFFAF7F2),
-                      ),
-                    )
-                  : const Icon(Icons.upload_file_rounded, size: 18),
-              label: Text(
-                _isExporting
-                    ? 'Empaquetando archivos…'
-                    : 'Exportar cuaderno completo',
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: theme.brandAccent,
-                side: BorderSide(
-                  color: theme.brandAccent.withValues(alpha: 0.45),
-                ),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: const StadiumBorder(),
-              ),
-              onPressed: busy ? null : _handleImport,
-              icon: _isImporting
-                  ? SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: theme.brandAccent,
-                      ),
-                    )
-                  : const Icon(Icons.unarchive_rounded, size: 18),
-              label: Text(
-                _isImporting
-                    ? 'Abriendo respaldo…'
-                    : 'Restaurar archivo (.rochy.zip)',
-              ),
-            ),
-          ),
-          const Divider(height: 22),
-          Text(
-            'Respaldo rápido solo texto (JSON)',
-            style: RochyTypography.metadata(theme.inkSecondary, fontSize: 11.5),
-          ),
-          const SizedBox(height: 8),
           Row(
             children: <Widget>[
               Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: theme.inkSecondary,
-                    side: BorderSide(color: theme.borderTint),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: theme.brandAccent,
+                    foregroundColor: const Color(0xFFFAF7F2),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
                     shape: const StadiumBorder(),
                   ),
-                  onPressed: _openCopyJsonDialog,
-                  icon: const Icon(Icons.data_object_rounded, size: 15),
-                  label: const Text('Copiar JSON'),
+                  onPressed: busy ? null : _handleExport,
+                  icon: _isExporting
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFFFAF7F2),
+                          ),
+                        )
+                      : const Icon(Icons.upload_file_rounded, size: 17),
+                  label: Text(_isExporting ? 'Creando…' : 'Exportar'),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: theme.inkSecondary,
-                    side: BorderSide(color: theme.borderTint),
+                    foregroundColor: theme.brandAccent,
+                    side: BorderSide(
+                      color: theme.brandAccent.withValues(alpha: 0.45),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
                     shape: const StadiumBorder(),
                   ),
-                  onPressed: _openPasteJsonDialog,
-                  icon: const Icon(Icons.restore_page_rounded, size: 15),
-                  label: const Text('Pegar JSON'),
+                  onPressed: busy ? null : _handleImport,
+                  icon: _isImporting
+                      ? SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: theme.brandAccent,
+                          ),
+                        )
+                      : const Icon(Icons.unarchive_rounded, size: 17),
+                  label: Text(_isImporting ? 'Abriendo…' : 'Restaurar'),
                 ),
+              ),
+            ],
+          ),
+          Divider(height: 20, color: theme.borderTint),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  'Solo texto (JSON)',
+                  style: RochyTypography.metadata(
+                    theme.inkSecondary,
+                    fontSize: 11.5,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: theme.inkSecondary,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: _openCopyJsonDialog,
+                icon: const Icon(Icons.data_object_rounded, size: 14),
+                label: const Text('Copiar', style: TextStyle(fontSize: 12)),
+              ),
+              const SizedBox(width: 4),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: theme.inkSecondary,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: _openPasteJsonDialog,
+                icon: const Icon(Icons.restore_page_rounded, size: 14),
+                label: const Text('Pegar', style: TextStyle(fontSize: 12)),
               ),
             ],
           ),

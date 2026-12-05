@@ -24,6 +24,7 @@ import kotlin.math.roundToInt
 class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val MEDIA_CHANNEL = "com.rochy.rochy/media_processor"
+        private const val HOME_WIDGET_CHANNEL = "com.rochy.rochy/home_widget"
     }
 
     private val mediaExecutor = Executors.newSingleThreadExecutor()
@@ -37,6 +38,29 @@ class MainActivity : FlutterFragmentActivity() {
                     "extractVideoInfoAndThumbnails" -> handleExtractVideoInfo(call, result)
                     "trimAndOptimizeVideo" -> handleTrimVideo(call, result)
                     else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, HOME_WIDGET_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                if (call.method == "updateHomeWidget") {
+                    val eyebrow = call.argument<String>("eyebrow") ?: "Sam & Rochy"
+                    val title = call.argument<String>("title") ?: "Nuestro cuaderno"
+                    val body = call.argument<String>("body") ?: "Toca para abrir en US"
+                    val badge = call.argument<String>("badge") ?: "US"
+                    val prefs = getSharedPreferences(
+                        RochyHomeWidgetProvider.PREFS_NAME,
+                        MODE_PRIVATE
+                    )
+                    prefs.edit()
+                        .putString(RochyHomeWidgetProvider.KEY_EYEBROW, eyebrow)
+                        .putString(RochyHomeWidgetProvider.KEY_TITLE, title)
+                        .putString(RochyHomeWidgetProvider.KEY_BODY, body)
+                        .putString(RochyHomeWidgetProvider.KEY_BADGE, badge)
+                        .apply()
+                    RochyHomeWidgetProvider.updateAllWidgets(applicationContext)
+                    result.success(null)
+                } else {
+                    result.notImplemented()
                 }
             }
     }

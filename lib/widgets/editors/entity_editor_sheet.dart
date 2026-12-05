@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../models/bento_node.dart';
 import '../../providers/bento_canvas_provider.dart';
 import '../../theme/rochy_theme.dart';
+import '../editorial_image.dart';
+import 'rochy_photo_crop_sheet.dart';
 
 /// Editor del perfil central de la persona ([BentoEntity]).
 Future<void> showEntityEditorSheet(BuildContext context, WidgetRef ref) async {
@@ -31,7 +34,7 @@ Future<void> showEntityEditorSheet(BuildContext context, WidgetRef ref) async {
   );
 }
 
-class _EntityEditorForm extends StatefulWidget {
+class _EntityEditorForm extends ConsumerStatefulWidget {
   const _EntityEditorForm({
     required this.entity,
     required this.theme,
@@ -45,15 +48,24 @@ class _EntityEditorForm extends StatefulWidget {
   final ValueChanged<BentoEntity> onSave;
 
   @override
-  State<_EntityEditorForm> createState() => _EntityEditorFormState();
+  ConsumerState<_EntityEditorForm> createState() => _EntityEditorFormState();
 }
 
-class _EntityEditorFormState extends State<_EntityEditorForm> {
+class _EntityEditorFormState extends ConsumerState<_EntityEditorForm> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _subtitleCtrl;
   late final TextEditingController _bioCtrl;
   late DateTime _birthDate;
   late DateTime _anniversaryDate;
+  late String _coverImageUrl;
+  late String _canvasAtmosphere;
+
+  static const _atmospheres = <({String id, String label, IconData icon})>[
+    (id: 'clean', label: 'Limpio', icon: Icons.crop_square_rounded),
+    (id: 'dotted', label: 'Punteado', icon: Icons.grain_rounded),
+    (id: 'lined', label: 'Libreta', icon: Icons.notes_rounded),
+    (id: 'cover_blur', label: 'Portada suave', icon: Icons.blur_on_rounded),
+  ];
 
   @override
   void initState() {
@@ -63,6 +75,23 @@ class _EntityEditorFormState extends State<_EntityEditorForm> {
     _bioCtrl = TextEditingController(text: widget.entity.shortBio);
     _birthDate = widget.entity.birthDate;
     _anniversaryDate = widget.entity.anniversaryDate;
+    _coverImageUrl = widget.entity.coverImageUrl;
+    _canvasAtmosphere = widget.entity.canvasAtmosphere;
+  }
+
+  Future<void> _pickCoverPhoto() async {
+    HapticFeedback.selectionClick();
+    final service = ref.read(mediaAndAuthServiceProvider);
+    final raw = await service.pickAndPersistImage(source: ImageSource.gallery);
+    if (raw == null || !mounted) return;
+    final cropped = await showRochyPhotoCropSheet(
+      context,
+      ref,
+      sourcePath: raw,
+      theme: widget.theme,
+    );
+    if (cropped == null || !mounted) return;
+    setState(() => _coverImageUrl = cropped);
   }
 
   @override
@@ -150,21 +179,161 @@ class _EntityEditorFormState extends State<_EntityEditorForm> {
               ),
             ),
             const SizedBox(height: 14),
+            _fieldLabel('Portada y atmósfera del cuaderno', theme),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: theme.ivorySurface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: theme.borderTint),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: _coverImageUrl.trim().isNotEmpty
+                              ? EditorialImage(
+                                  imageUrl: _coverImageUrl,
+                                  fit: BoxFit.cover,
+                                  fallbackScene:
+                                      EditorialFallbackScene.cafeSunlit,
+                                )
+                              : Container(
+                                  color: theme.brandAccent
+                                      .withValues(alpha: 0.12),
+                                  child: Icon(
+                                    Icons.image_outlined,
+                                    color: theme.brandAccent,
+                                  ),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              'Foto de portada',
+                              style: RochyTypography.sansTitle(
+                                theme.inkPrimary,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            Text(
+                              _coverImageUrl.trim().isNotEmpty
+                                  ? 'Activa para portada y fondo difuminado'
+                                  : 'Opcional · personaliza este cuaderno',
+                              style: RochyTypography.metadata(
+                                theme.inkSecondary,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _pickCoverPhoto,
+                        child: Text(
+                          _coverImageUrl.trim().isNotEmpty
+                              ? 'Cambiar'
+                              : 'Elegir',
+                        ),
+                      ),
+                      if (_coverImageUrl.trim().isNotEmpty)
+                        IconButton(
+                          tooltip: 'Quitar portada',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => setState(() {
+                            _coverImageUrl = '';
+                            if (_canvasAtmosphere == 'cover_blur') {
+                              _canvasAtmosphere = 'clean';
+                            }
+                          }),
+                          icon: Icon(
+                            Icons.close_rounded,
+                            size: 17,
+                            color: theme.inkSecondary,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _atmospheres.map((opt) {
+                      final selected = _canvasAtmosphere == opt.id;
+                      final disabled = opt.id == 'cover_blur' &&
+                          _coverImageUrl.trim().isEmpty;
+                      return ChoiceChip(
+                        avatar: Icon(opt.icon, size: 15),
+                        label: Text(opt.label),
+                        selected: selected,
+                        onSelected: disabled
+                            ? null
+                            : (_) {
+                                HapticFeedback.selectionClick();
+                                setState(() => _canvasAtmosphere = opt.id);
+                              },
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
             Row(
               children: <Widget>[
                 Expanded(
                   child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: theme.inkPrimary,
+                      side: BorderSide(color: theme.borderTint),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      shape: const StadiumBorder(),
+                    ),
                     onPressed: () => _pickDate(isBirth: true),
-                    icon: const Icon(Icons.cake_rounded, size: 16),
-                    label: Text('Cumple: ${_formatDate(_birthDate)}'),
+                    icon: Icon(
+                      Icons.cake_rounded,
+                      size: 16,
+                      color: theme.terracotta,
+                    ),
+                    label: Text(
+                      'Cumple: ${_formatDate(_birthDate)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: theme.inkPrimary,
+                      side: BorderSide(color: theme.borderTint),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      shape: const StadiumBorder(),
+                    ),
                     onPressed: () => _pickDate(isBirth: false),
-                    icon: const Icon(Icons.favorite_rounded, size: 16),
-                    label: Text('Inicio: ${_formatDate(_anniversaryDate)}'),
+                    icon: Icon(
+                      Icons.favorite_rounded,
+                      size: 16,
+                      color: theme.terracotta,
+                    ),
+                    label: Text(
+                      'Inicio: ${_formatDate(_anniversaryDate)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                 ),
               ],
@@ -187,6 +356,8 @@ class _EntityEditorFormState extends State<_EntityEditorForm> {
                       name: name.isEmpty ? widget.entity.name : name,
                       subtitle: _subtitleCtrl.text.trim(),
                       shortBio: _bioCtrl.text.trim(),
+                      coverImageUrl: _coverImageUrl,
+                      canvasAtmosphere: _canvasAtmosphere,
                       birthDate: _birthDate,
                       anniversaryDate: _anniversaryDate,
                     ),

@@ -176,7 +176,7 @@ class _NotebookCalendarViewState extends ConsumerState<NotebookCalendarView> {
       key: const PageStorageKey('notebook-calendar'),
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 104),
           sliver: SliverToBoxAdapter(
             child: Align(
               alignment: Alignment.topCenter,
