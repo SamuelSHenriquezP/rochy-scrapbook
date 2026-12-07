@@ -27,6 +27,7 @@ import 'keepsake_entries_editor.dart';
 import 'module_history_dialog.dart';
 import 'music_song_editor.dart';
 import 'node_editor_draft_history.dart';
+import 'personal_keepsake_editor.dart';
 import 'photo_strip_preview_tile.dart';
 import 'rochy_photo_crop_sheet.dart';
 import 'rochy_video_trim_sheet.dart';
@@ -663,9 +664,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           _wardrobeItems = List<WardrobeItem>.of(p.items);
         case final ComfortKitPayload p:
           t = p.title;
-          items = p.entries
-              .map((e) => '${e.moodLabel}: ${e.whatHelps}')
-              .join('\n');
+          items =
+              p.entries.map((e) => '${e.moodLabel}: ${e.whatHelps}').join('\n');
         case final HerManualPayload p:
           t = p.title;
           items = p.entries.map((e) => '${e.label}: ${e.value}').join('\n');
@@ -1223,9 +1223,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           title: t.isNotEmpty ? t : 'Botiquín emocional',
           entries: _parseLines(_itemsCtrl.text).map((line) {
             final idx = line.indexOf(':');
-            final mood = idx > 0
-                ? line.substring(0, idx).trim()
-                : 'Cuando lo necesite';
+            final mood =
+                idx > 0 ? line.substring(0, idx).trim() : 'Cuando lo necesite';
             final help = idx > 0 ? line.substring(idx + 1).trim() : line;
             final lower = mood.toLowerCase();
             final emoji = lower.contains('triste')
@@ -1300,9 +1299,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               final text = pipe > 0 ? raw.substring(0, pipe).trim() : raw;
               final stage =
                   pipe > 0 ? raw.substring(pipe + 1).trim() : 'Pronto';
-              final prev = prevGoals
-                  .where((g) => g.text.trim() == text)
-                  .firstOrNull;
+              final prev =
+                  prevGoals.where((g) => g.text.trim() == text).firstOrNull;
               return BucketGoalItem(
                 id: prev?.id ?? 'goal_${entry.key}',
                 text: text,
@@ -2905,127 +2903,310 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             ),
           ),
 
-          // Cabecera limpia
+          // Cabecera editorial limpia
           Padding(
-            padding: const EdgeInsets.fromLTRB(22, 10, 12, 4),
+            padding: const EdgeInsets.fromLTRB(20, 10, 14, 6),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: <Widget>[
                 Expanded(
-                  child: Text(
-                    widget.existingNode == null
-                        ? widget.type.displayNameFor(aboutHim: aboutHim)
-                        : 'Editar · ${widget.type.displayNameFor(aboutHim: aboutHim)}',
-                    style: RochyTypography.brandTitle(theme.brandAccent)
-                        .copyWith(fontSize: 21),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        widget.existingNode == null
+                            ? 'NUEVO MÓDULO'
+                            : 'EDITAR MÓDULO',
+                        style: RochyTypography.metadata(
+                          theme.inkSecondary,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ).copyWith(letterSpacing: 0.9),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        widget.type.displayNameFor(aboutHim: aboutHim),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: RochyTypography.brandTitle(theme.brandAccent)
+                            .copyWith(fontSize: 22),
+                      ),
+                    ],
                   ),
                 ),
-                if (widget.onHistory != null)
-                  IconButton(
-                    tooltip: 'Historial del módulo',
-                    onPressed: widget.onHistory,
-                    icon: const Icon(Icons.history_rounded),
+                if (widget.onDelete != null) ...<Widget>[
+                  _EditorCircleAction(
+                    tooltip: 'Eliminar módulo',
+                    icon: Icons.delete_outline_rounded,
+                    color: theme.terracotta,
+                    background: theme.terracotta.withValues(alpha: 0.10),
+                    borderColor: theme.terracotta.withValues(alpha: 0.25),
+                    onTap: widget.onDelete!,
                   ),
-                if (widget.onDelete != null)
-                  IconButton(
-                    tooltip: 'Eliminar',
-                    onPressed: widget.onDelete,
-                    icon: Icon(
-                      Icons.delete_outline_rounded,
-                      color: theme.terracotta,
-                    ),
-                  ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: Icon(Icons.close_rounded, color: theme.inkSecondary),
+                  const SizedBox(width: 8),
+                ],
+                _EditorCircleAction(
+                  tooltip: 'Cerrar',
+                  icon: Icons.close_rounded,
+                  color: theme.inkSecondary,
+                  background: theme.ivorySurface,
+                  borderColor: theme.borderTint,
+                  onTap: () => Navigator.of(context).pop(),
                 ),
               ],
             ),
           ),
 
+          // Barra unificada de Vista previa + Cápsula de corrección (Deshacer / Rehacer / Historial)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
             child: Row(
-              children: [
+              children: <Widget>[
                 if (bottomInset == 0)
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: () =>
-                            setState(() => _showPreview = !_showPreview),
-                        icon: Icon(_showPreview
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined),
-                        label: Text(_showPreview
-                            ? 'Ocultar vista previa'
-                            : 'Ver vista previa'),
+                  GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _showPreview = !_showPreview);
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _showPreview
+                            ? theme.brandAccent.withValues(alpha: 0.13)
+                            : theme.ivorySurface,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: _showPreview
+                              ? theme.brandAccent.withValues(alpha: 0.45)
+                              : theme.borderTint,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            _showPreview
+                                ? Icons.visibility_rounded
+                                : Icons.visibility_outlined,
+                            size: 15,
+                            color: _showPreview
+                                ? theme.brandAccent
+                                : theme.inkSecondary,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            _showPreview ? 'Vista previa' : 'Ver tarjeta',
+                            style: RochyTypography.metadata(
+                              _showPreview
+                                  ? theme.brandAccent
+                                  : theme.inkPrimary,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: (_showPreview
+                                      ? theme.brandAccent
+                                      : theme.inkSecondary)
+                                  .withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '${previewNode.colSpan}×${previewNode.rowSpan}',
+                              style: RochyTypography.metadata(
+                                _showPreview
+                                    ? theme.brandAccent
+                                    : theme.inkSecondary,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  )
-                else
-                  const Spacer(),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'Deshacer cambio',
-                  onPressed: _draftHistory?.canUndo == true
-                      ? () => _restoreDraftHistory(redo: false)
-                      : null,
-                  icon: const Icon(Icons.undo_rounded),
-                ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'Rehacer cambio',
-                  onPressed: _draftHistory?.canRedo == true
-                      ? () => _restoreDraftHistory(redo: true)
-                      : null,
-                  icon: const Icon(Icons.redo_rounded),
+                  ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: theme.ivorySurface,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: theme.borderTint),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 34,
+                          minHeight: 32,
+                        ),
+                        tooltip: 'Deshacer cambio',
+                        onPressed: _draftHistory?.canUndo == true
+                            ? () {
+                                HapticFeedback.selectionClick();
+                                _restoreDraftHistory(redo: false);
+                              }
+                            : null,
+                        icon: Icon(
+                          Icons.undo_rounded,
+                          size: 18,
+                          color: _draftHistory?.canUndo == true
+                              ? theme.inkPrimary
+                              : theme.inkSecondary.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 16,
+                        color: theme.borderTint,
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 34,
+                          minHeight: 32,
+                        ),
+                        tooltip: 'Rehacer cambio',
+                        onPressed: _draftHistory?.canRedo == true
+                            ? () {
+                                HapticFeedback.selectionClick();
+                                _restoreDraftHistory(redo: true);
+                              }
+                            : null,
+                        icon: Icon(
+                          Icons.redo_rounded,
+                          size: 18,
+                          color: _draftHistory?.canRedo == true
+                              ? theme.inkPrimary
+                              : theme.inkSecondary.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      if (widget.onHistory != null) ...<Widget>[
+                        Container(
+                          width: 1,
+                          height: 16,
+                          color: theme.borderTint,
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(
+                            minWidth: 34,
+                            minHeight: 32,
+                          ),
+                          tooltip: 'Historial de versiones',
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            widget.onHistory!();
+                          },
+                          icon: Icon(
+                            Icons.history_rounded,
+                            size: 18,
+                            color: theme.brandAccent,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-          if (_showPreview && bottomInset == 0)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-              child: Container(
-                height: 146,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: theme.canvasSecondary,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: theme.borderTint),
-                ),
-                child: LayoutBuilder(builder: (context, bounds) {
-                  final column =
-                      ((bounds.maxWidth.clamp(220.0, 540.0) - 10) / 2);
-                  final width =
-                      previewNode.colSpan == 2 ? column * 2 + 10 : column;
-                  final height = bentoTileHeight(previewNode, column);
-                  final referenceHeight = bentoTileHeight(
-                      previewNode.copyWith(colSpan: 2, rowSpan: 4), column);
-                  final scale = math.min(bounds.maxWidth / (column * 2 + 10),
-                      bounds.maxHeight / math.max(height, referenceHeight));
-                  return Center(
-                    child: SizedBox(
-                      width: width * scale,
-                      height: height * scale,
-                      child: FittedBox(
-                        child: SizedBox(
-                          width: width,
-                          height: height,
-                          child: IgnorePointer(
-                            child: buildPolymorphicBentoCard(
-                              node: previewNode,
-                              theme: theme,
-                              showPaperGrain: showPaperGrain,
+
+          // Escenario animado de vista previa
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            child: (_showPreview && bottomInset == 0)
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                    child: Container(
+                      height: 152,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: theme.canvasSecondary,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: theme.borderTint),
+                      ),
+                      child: Stack(
+                        children: <Widget>[
+                          LayoutBuilder(builder: (context, bounds) {
+                            final column =
+                                ((bounds.maxWidth.clamp(220.0, 540.0) - 10) /
+                                    2);
+                            final width = previewNode.colSpan == 2
+                                ? column * 2 + 10
+                                : column;
+                            final height = bentoTileHeight(previewNode, column);
+                            final referenceHeight = bentoTileHeight(
+                                previewNode.copyWith(colSpan: 2, rowSpan: 4),
+                                column);
+                            final scale = math.min(
+                                bounds.maxWidth / (column * 2 + 10),
+                                bounds.maxHeight /
+                                    math.max(height, referenceHeight));
+                            return Center(
+                              child: SizedBox(
+                                width: width * scale,
+                                height: height * scale,
+                                child: FittedBox(
+                                  child: SizedBox(
+                                    width: width,
+                                    height: height,
+                                    child: IgnorePointer(
+                                      child: buildPolymorphicBentoCard(
+                                        node: previewNode,
+                                        theme: theme,
+                                        showPaperGrain: showPaperGrain,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }),
+                          Positioned(
+                            right: 2,
+                            bottom: 2,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    theme.ivorySurface.withValues(alpha: 0.90),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: theme.borderTint),
+                              ),
+                              child: Text(
+                                '${previewNode.colSpan == 1 ? 'Medio' : 'Completo'} · Alto ${previewNode.rowSpan}',
+                                style: RochyTypography.metadata(
+                                  theme.inkSecondary,
+                                  fontSize: 9.8,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
-                  );
-                }),
-              ),
-            ),
+                  )
+                : const SizedBox.shrink(),
+          ),
 
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
@@ -3082,7 +3263,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
                             ..._buildStep1ContentFields(theme),
                             _buildCoupleMetaControls(theme),
                             _field(
-                                'Etiquetas para Moments (separadas por coma)',
+                                'Etiquetas para Momentos (separadas por coma)',
                                 _tagsCtrl,
                                 'Ej. viajes, favoritos',
                                 theme),
@@ -3099,93 +3280,90 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           ),
 
           // Pie con navegación rápida entre pasos y Guardar
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
-              child: Row(
-                children: <Widget>[
-                  if (_step == 0)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.canvasBackground,
+              border: Border(
+                top: BorderSide(color: theme.borderTint, width: 0.8),
+              ),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+                child: Row(
+                  children: <Widget>[
                     Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          _selectEditorStep(1);
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          decoration: BoxDecoration(
-                            color: theme.ivorySurface,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: theme.brandAccent.withValues(alpha: 0.35),
-                            ),
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _step == 0
+                              ? theme.brandAccent
+                              : theme.inkPrimary,
+                          backgroundColor: theme.ivorySurface,
+                          side: BorderSide(
+                            color: _step == 0
+                                ? theme.brandAccent.withValues(alpha: 0.35)
+                                : theme.borderTint,
                           ),
-                          child: Center(
-                            child: Text(
-                              'Personalizar estilo →',
-                              style: RochyTypography.sansTitle(
-                                theme.brandAccent,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: const StadiumBorder(),
                         ),
-                      ),
-                    )
-                  else
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () {
+                        onPressed: () {
                           HapticFeedback.selectionClick();
-                          _selectEditorStep(0);
+                          _selectEditorStep(_step == 0 ? 1 : 0);
                         },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          decoration: BoxDecoration(
-                            color: theme.ivorySurface,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: theme.borderTint),
-                          ),
-                          child: Center(
-                            child: Text(
-                              '← Volver al contenido',
-                              style: RochyTypography.sansTitle(
-                                theme.inkPrimary,
-                                fontSize: 13,
-                              ),
-                            ),
+                        icon: Icon(
+                          _step == 0
+                              ? Icons.palette_outlined
+                              : Icons.arrow_back_rounded,
+                          size: 16,
+                        ),
+                        label: Text(
+                          _step == 0 ? 'Estilo' : 'Contenido',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
                     ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: theme.brandAccent,
-                        foregroundColor: const Color(0xFFFAF7F2),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: const StadiumBorder(),
-                      ),
-                      onPressed: _audioBusy || _applyingStripColor
-                          ? null
-                          : () async {
-                              HapticFeedback.lightImpact();
-                              if (!_validateKeepsake()) return;
-                              if (_isRecordingAudio &&
-                                  !await _toggleVoiceRecord()) {
-                                return;
-                              }
-                              if (!mounted) return;
-                              widget.onSave(_buildDraftNode());
-                            },
-                      child: Text(
-                        widget.existingNode == null ? 'Agregar' : 'Guardar',
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: theme.brandAccent,
+                          foregroundColor: const Color(0xFFFAF7F2),
+                          padding: const EdgeInsets.symmetric(vertical: 13.5),
+                          shape: const StadiumBorder(),
+                        ),
+                        onPressed: _audioBusy || _applyingStripColor
+                            ? null
+                            : () async {
+                                HapticFeedback.lightImpact();
+                                if (!_validateKeepsake()) return;
+                                if (_isRecordingAudio &&
+                                    !await _toggleVoiceRecord()) {
+                                  return;
+                                }
+                                if (!mounted) return;
+                                widget.onSave(_buildDraftNode());
+                              },
+                        icon: Icon(
+                          widget.existingNode == null
+                              ? Icons.add_rounded
+                              : Icons.check_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          widget.existingNode == null
+                              ? 'Agregar módulo'
+                              : 'Guardar cambios',
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -4323,35 +4501,23 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
 
       case BentoNodeType.comfortKit:
         return <Widget>[
-          _field(
-            'Título',
-            _titleCtrl,
-            'Ej. Botiquín emocional',
-            theme,
-          ),
-          _field(
-            'Momentos y qué ayuda (una por línea: Estado: Qué hacer)',
-            _itemsCtrl,
-            'Triste: Un abrazo largo sin hablar\nEstresada: Café frío y caminata tranquila\nFeliz: Celebrar con fotos y música',
-            theme,
-            maxLines: 6,
+          _field('Título', _titleCtrl, 'Ej. Botiquín emocional', theme),
+          _sectionLabel('Momentos y qué la calma o alegra', theme),
+          PersonalKeepsakeLinesEditor(
+            type: BentoNodeType.comfortKit,
+            controller: _itemsCtrl,
+            theme: theme,
           ),
         ];
 
       case BentoNodeType.herManual:
         return <Widget>[
-          _field(
-            'Título',
-            _titleCtrl,
-            'Ej. Manual de Rochy',
-            theme,
-          ),
-          _field(
-            'Sus favoritos (una por línea: Dato: Respuesta)',
-            _itemsCtrl,
-            'Flor favorita: Girasoles\nCafé exacto: Latte frío con vainilla\nPelícula confort: ...\nPerfume: ...',
-            theme,
-            maxLines: 7,
+          _field('Título', _titleCtrl, 'Ej. Manual de Rochy', theme),
+          _sectionLabel('Sus favoritos y esencia', theme),
+          PersonalKeepsakeLinesEditor(
+            type: BentoNodeType.herManual,
+            controller: _itemsCtrl,
+            theme: theme,
           ),
         ];
 
@@ -4387,63 +4553,44 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
               theme,
             ),
           const SizedBox(height: 10),
-          _field(
-            'Hallazgos (una nota por línea)',
-            _itemsCtrl,
-            'Vi este atardecer dorado y pensé en ti\nSonó nuestra canción en el café',
-            theme,
-            maxLines: 5,
+          _sectionLabel('Hallazgos', theme),
+          PersonalKeepsakeLinesEditor(
+            type: BentoNodeType.remindsMeOfYou,
+            controller: _itemsCtrl,
+            theme: theme,
           ),
         ];
 
       case BentoNodeType.ourDictionary:
         return <Widget>[
-          _field(
-            'Título',
-            _titleCtrl,
-            'Ej. Diccionario nuestro',
-            theme,
-          ),
-          _field(
-            'Apodos o chistes (Palabra: Significado | Origen opcional)',
-            _itemsCtrl,
-            'Apodo: Lo que significa para nosotros | Dónde nació\nFrase interna: Contexto divertido',
-            theme,
-            maxLines: 6,
+          _field('Título', _titleCtrl, 'Ej. Diccionario nuestro', theme),
+          _sectionLabel('Apodos y chistes internos', theme),
+          PersonalKeepsakeLinesEditor(
+            type: BentoNodeType.ourDictionary,
+            controller: _itemsCtrl,
+            theme: theme,
           ),
         ];
 
       case BentoNodeType.bucketList:
         return <Widget>[
-          _field(
-            'Título',
-            _titleCtrl,
-            'Ej. Sueños y metas juntos',
-            theme,
-          ),
-          _field(
-            'Metas (una por línea: Sueño | Etapa opcional)',
-            _itemsCtrl,
-            'Ver un amanecer en la playa | Este año\nViajar juntos a Italia | Algún día\nAdoptar un perrito | Pronto',
-            theme,
-            maxLines: 6,
+          _field('Título', _titleCtrl, 'Ej. Sueños y metas juntos', theme),
+          _sectionLabel('Sueños por etapas', theme),
+          PersonalKeepsakeLinesEditor(
+            type: BentoNodeType.bucketList,
+            controller: _itemsCtrl,
+            theme: theme,
           ),
         ];
 
       case BentoNodeType.reasonJar:
         return <Widget>[
-          _field(
-            'Título del tarro',
-            _titleCtrl,
-            'Ej. Tarro de razones',
-            theme,
-          ),
-          _field(
-            'Papelitos del tarro (una razón por línea)',
-            _itemsCtrl,
-            'Tu sonrisa cuando te emocionas\nCómo me haces querer ser mejor cada día\nTu abrazo al final de un día largo',
-            theme,
-            maxLines: 7,
+          _field('Título del tarro', _titleCtrl, 'Ej. Tarro de razones', theme),
+          _sectionLabel('Papelitos dentro del tarro', theme),
+          PersonalKeepsakeLinesEditor(
+            type: BentoNodeType.reasonJar,
+            controller: _itemsCtrl,
+            theme: theme,
           ),
         ];
 
@@ -6425,6 +6572,47 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _EditorCircleAction extends StatelessWidget {
+  const _EditorCircleAction({
+    required this.tooltip,
+    required this.icon,
+    required this.color,
+    required this.background,
+    required this.borderColor,
+    required this.onTap,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final Color color;
+  final Color background;
+  final Color borderColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: background,
+        shape: CircleBorder(side: BorderSide(color: borderColor)),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: Icon(icon, size: 18, color: color),
+          ),
+        ),
       ),
     );
   }
