@@ -664,7 +664,10 @@ class RochyBackupService {
     String Function(String raw) rewrite,
   ) {
     return switch (payload) {
-      final PhotoHeroPayload p => p.copyWith(imageUrl: rewrite(p.imageUrl)),
+      final PhotoHeroPayload p => p.copyWith(
+          imageUrl: rewrite(p.imageUrl),
+          voiceNoteSource: rewrite(p.voiceNoteSource),
+        ),
       final VideoMemoryPayload p => p.copyWith(
           videoSource: rewrite(p.videoSource),
           thumbnailUrl: rewrite(p.thumbnailUrl),
@@ -712,6 +715,22 @@ class RochyBackupService {
               .map((g) => g.copyWith(photoUrl: rewrite(g.photoUrl)))
               .toList(growable: false),
         ),
+      final TogetherProjectsPayload p => p.copyWith(
+          items: p.items
+              .map((it) => it.copyWith(photoUrl: rewrite(it.photoUrl)))
+              .toList(growable: false),
+        ),
+      final DreamHomePayload p => p.copyWith(
+          ideas: p.ideas
+              .map((it) => it.copyWith(imageUrl: rewrite(it.imageUrl)))
+              .toList(growable: false),
+        ),
+      final HerFlowersPayload p => p.copyWith(imageUrl: rewrite(p.imageUrl)),
+      final ProudMomentsPayload p => p.copyWith(
+          entries: p.entries
+              .map((it) => it.copyWith(imageUrl: rewrite(it.imageUrl)))
+              .toList(growable: false),
+        ),
       QuotePayload() ||
       CheckListPayload() ||
       CountdownPayload() ||
@@ -730,7 +749,12 @@ class RochyBackupService {
       ComfortKitPayload() ||
       HerManualPayload() ||
       OurDictionaryPayload() ||
-      ReasonJarPayload() =>
+      ReasonJarPayload() ||
+      WatchReadListPayload() ||
+      CareNotesPayload() ||
+      CareCyclePayload() ||
+      HerDreamsPayload() ||
+      BookHighlightsPayload() =>
         payload,
     };
   }

@@ -2492,6 +2492,7 @@ class BentoCanvasNotifier extends Notifier<BentoCanvasState> {
       final p = n.payload;
       if (p is FlipDetailPayload) return p.localAudioPath;
       if (p is AudioNotePayload) return p.localAudioPath;
+      if (p is PhotoHeroPayload) return p.voiceNoteSource;
     }
     return '';
   }

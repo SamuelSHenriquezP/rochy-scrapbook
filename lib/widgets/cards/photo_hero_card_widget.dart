@@ -103,6 +103,70 @@ class _PhotoHeroCardWidgetState extends ConsumerState<PhotoHeroCardWidget> {
               ),
             ),
 
+          // Botón discreto de Foto Hablada (solo si tiene nota de voz adjunta)
+          if (widget.payload.voiceNoteSource.trim().isNotEmpty)
+            Positioned(
+              top: 10,
+              right: 10,
+              child: Consumer(
+                builder: (context, ref, _) {
+                  final playing = ref.watch(
+                    bentoCanvasProvider.select(
+                      (s) =>
+                          s.activeAudioNodeId == widget.node.id &&
+                          s.isAudioPlaying,
+                    ),
+                  );
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      ref
+                          .read(bentoCanvasProvider.notifier)
+                          .toggleAudioPlayback(widget.node.id);
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: playing
+                            ? widget.theme.terracotta.withValues(alpha: 0.92)
+                            : const Color(0xFF1F1612).withValues(alpha: 0.56),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            playing
+                                ? Icons.pause_rounded
+                                : Icons.graphic_eq_rounded,
+                            size: 14,
+                            color: const Color(0xFFFAF7F2),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            playing ? 'Pausa' : 'Voz',
+                            style: RochyTypography.metadata(
+                              const Color(0xFFFAF7F2),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+
           // Metadatos y título Serif incrustado (se adapta a tarjetas estrechas o verticales)
           if (showLabels)
             Positioned(

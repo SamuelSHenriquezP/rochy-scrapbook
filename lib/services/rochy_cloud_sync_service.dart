@@ -1253,7 +1253,10 @@ class RochyCloudSyncService {
   ) async {
     switch (payload) {
       case final PhotoHeroPayload p:
-        return p.copyWith(imageUrl: await rewrite(p.imageUrl));
+        return p.copyWith(
+          imageUrl: await rewrite(p.imageUrl),
+          voiceNoteSource: await rewrite(p.voiceNoteSource),
+        );
       case final VideoMemoryPayload p:
         return p.copyWith(
           videoSource: await rewrite(p.videoSource),
@@ -1309,6 +1312,26 @@ class RochyCloudSyncService {
           goals.add(g.copyWith(photoUrl: await rewrite(g.photoUrl)));
         }
         return p.copyWith(goals: goals);
+      case final TogetherProjectsPayload p:
+        final items = <TogetherProjectItem>[];
+        for (final it in p.items) {
+          items.add(it.copyWith(photoUrl: await rewrite(it.photoUrl)));
+        }
+        return p.copyWith(items: items);
+      case final DreamHomePayload p:
+        final ideas = <DreamHomeIdea>[];
+        for (final it in p.ideas) {
+          ideas.add(it.copyWith(imageUrl: await rewrite(it.imageUrl)));
+        }
+        return p.copyWith(ideas: ideas);
+      case final HerFlowersPayload p:
+        return p.copyWith(imageUrl: await rewrite(p.imageUrl));
+      case final ProudMomentsPayload p:
+        final entries = <ProudMomentEntry>[];
+        for (final it in p.entries) {
+          entries.add(it.copyWith(imageUrl: await rewrite(it.imageUrl)));
+        }
+        return p.copyWith(entries: entries);
       case QuotePayload() ||
             CheckListPayload() ||
             CountdownPayload() ||
@@ -1327,7 +1350,12 @@ class RochyCloudSyncService {
             ComfortKitPayload() ||
             HerManualPayload() ||
             OurDictionaryPayload() ||
-            ReasonJarPayload():
+            ReasonJarPayload() ||
+            WatchReadListPayload() ||
+            CareNotesPayload() ||
+            CareCyclePayload() ||
+            HerDreamsPayload() ||
+            BookHighlightsPayload():
         return payload;
     }
   }

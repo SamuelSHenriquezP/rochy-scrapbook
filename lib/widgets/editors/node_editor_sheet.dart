@@ -498,6 +498,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           ter = p.locationLabel;
           body = p.storyBody;
           media = p.imageUrl;
+          _localAudioPath = p.voiceNoteSource;
           _latitude = p.latitude;
           _longitude = p.longitude;
         case final VideoMemoryPayload p:
@@ -693,6 +694,65 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         case final ReasonJarPayload p:
           t = p.title;
           items = p.reasons.join('\n');
+        case final TogetherProjectsPayload p:
+          t = p.title;
+          items = p.items.map((e) => '${e.title} | ${e.eagerness}').join('\n');
+        case final WatchReadListPayload p:
+          t = p.title;
+          items = p.entries
+              .map((e) => '${e.title} | ${e.kind} | ${e.status}')
+              .join('\n');
+        case final DreamHomePayload p:
+          t = p.title;
+          media = p.ideas
+              .map((e) => e.imageUrl)
+              .firstWhere((u) => u.trim().isNotEmpty, orElse: () => '');
+          items = p.ideas.map((e) => '${e.room}: ${e.idea}').join('\n');
+        case final CareNotesPayload p:
+          t = p.title;
+          items = p.items.map((e) => '${e.category}: ${e.text}').join('\n');
+        case final HerFlowersPayload p:
+          t = p.title;
+          sec = p.preferredColors;
+          ter = p.floristNote;
+          media = p.imageUrl;
+          items = p.favoriteFlowers.join('\n');
+        case final CareCyclePayload p:
+          t = p.title;
+          _targetDate = p.lastStartDate;
+          sec = '${p.cycleLengthDays}';
+          body = p.careNote;
+          items = p.comfortCravings.join('\n');
+        case final HerDreamsPayload p:
+          t = p.title;
+          items = p.dreams
+              .map(
+                (e) => e.howToSupport.isNotEmpty
+                    ? '${e.dream}: ${e.howToSupport}'
+                    : e.dream,
+              )
+              .join('\n');
+        case final ProudMomentsPayload p:
+          t = p.title;
+          media = p.entries
+              .map((e) => e.imageUrl)
+              .firstWhere((u) => u.trim().isNotEmpty, orElse: () => '');
+          items = p.entries
+              .map(
+                (e) => e.dateLabel.isNotEmpty
+                    ? '${e.title}: ${e.note} | ${e.dateLabel}'
+                    : (e.note.isNotEmpty ? '${e.title}: ${e.note}' : e.title),
+              )
+              .join('\n');
+        case final BookHighlightsPayload p:
+          t = p.title;
+          items = p.entries
+              .map(
+                (e) => e.page.isNotEmpty
+                    ? '${e.quote}: ${e.bookTitle} | ${e.page}'
+                    : '${e.quote}: ${e.bookTitle}',
+              )
+              .join('\n');
       }
     } else if (widget.type == BentoNodeType.wardrobeCloset) {
       final aboutHim = canvas.isTalkingAboutHim;
@@ -866,7 +926,12 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           t == BentoNodeType.wardrobeCloset ||
           t == BentoNodeType.comfortKit ||
           t == BentoNodeType.herManual ||
-          t == BentoNodeType.bucketList)
+          t == BentoNodeType.bucketList ||
+          t == BentoNodeType.togetherProjects ||
+          t == BentoNodeType.watchReadList ||
+          t == BentoNodeType.dreamHome ||
+          t == BentoNodeType.careCycle ||
+          t == BentoNodeType.herDreams)
       ? 2
       : 1;
 
@@ -876,14 +941,18 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
         BentoNodeType.vintageTicket ||
         BentoNodeType.coupleQuestion ||
         BentoNodeType.herManual ||
-        BentoNodeType.bucketList =>
+        BentoNodeType.bucketList ||
+        BentoNodeType.watchReadList ||
+        BentoNodeType.dreamHome =>
           3,
         BentoNodeType.checkList ||
         BentoNodeType.giftWish ||
         BentoNodeType.musicPlaylist ||
         BentoNodeType.photoStrip ||
         BentoNodeType.comfortKit ||
-        BentoNodeType.remindsMeOfYou =>
+        BentoNodeType.remindsMeOfYou ||
+        BentoNodeType.togetherProjects ||
+        BentoNodeType.herDreams =>
           3,
         BentoNodeType.locationPin => 1,
         _ => 2,
@@ -969,6 +1038,7 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           locationLabel: ter,
           storyBody: body,
           photographerNote: _photographerNoteCtrl.text.trim(),
+          voiceNoteSource: _localAudioPath,
           latitude: _latitude,
           longitude: _longitude,
         ),
@@ -1315,6 +1385,141 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
       BentoNodeType.reasonJar => ReasonJarPayload(
           title: t.isNotEmpty ? t : 'Tarro de razones',
           reasons: _parseLines(_itemsCtrl.text),
+        ),
+      BentoNodeType.togetherProjects => () {
+          final prevPayload = widget.existingNode?.payload;
+          final prevItems = prevPayload is TogetherProjectsPayload
+              ? prevPayload.items
+              : const <TogetherProjectItem>[];
+          return TogetherProjectsPayload(
+            title: t.isNotEmpty ? t : 'Proyectos juntos',
+            items: _parseLines(_itemsCtrl.text).asMap().entries.map((entry) {
+              final raw = entry.value;
+              final pipe = raw.indexOf('|');
+              final title = pipe > 0 ? raw.substring(0, pipe).trim() : raw;
+              final eager = pipe > 0
+                  ? (int.tryParse(raw.substring(pipe + 1).trim()) ?? 4)
+                      .clamp(1, 5)
+                  : 4;
+              final prev = prevItems
+                  .where((e) => e.title.trim() == title)
+                  .firstOrNull;
+              return TogetherProjectItem(
+                id: prev?.id ?? 'proj_${entry.key}',
+                title: title,
+                eagerness: eager,
+                isDone: prev?.isDone ?? false,
+                photoUrl: prev?.photoUrl ?? '',
+              );
+            }).toList(),
+          );
+        }(),
+      BentoNodeType.watchReadList => WatchReadListPayload(
+          title: t.isNotEmpty ? t : 'Por ver & Leer',
+          entries: _parseLines(_itemsCtrl.text).asMap().entries.map((entry) {
+            final parts =
+                entry.value.split('|').map((s) => s.trim()).toList();
+            return WatchReadEntry(
+              id: 'wr_${entry.key}',
+              title: parts.isNotEmpty ? parts[0] : entry.value,
+              kind: parts.length > 1 && parts[1].isNotEmpty
+                  ? parts[1]
+                  : 'movie',
+              status: parts.length > 2 && parts[2].isNotEmpty
+                  ? parts[2]
+                  : 'todo',
+            );
+          }).toList(),
+        ),
+      BentoNodeType.dreamHome => DreamHomePayload(
+          title: t.isNotEmpty ? t : 'Nuestra futura casa',
+          ideas: _parseLines(_itemsCtrl.text).asMap().entries.map((entry) {
+            final line = entry.value;
+            final idx = line.indexOf(':');
+            return DreamHomeIdea(
+              room: idx > 0 ? line.substring(0, idx).trim() : 'Sala',
+              idea: idx > 0 ? line.substring(idx + 1).trim() : line,
+              imageUrl: entry.key == 0 ? media : '',
+            );
+          }).toList(),
+        ),
+      BentoNodeType.careNotes => CareNotesPayload(
+          title: t.isNotEmpty ? t : 'No olvidar & Alergias',
+          items: _parseLines(_itemsCtrl.text).map((line) {
+            final idx = line.indexOf(':');
+            return CareNoteItem(
+              category: idx > 0 ? line.substring(0, idx).trim() : 'remember',
+              text: idx > 0 ? line.substring(idx + 1).trim() : line,
+            );
+          }).toList(),
+        ),
+      BentoNodeType.herFlowers => HerFlowersPayload(
+          title: t.isNotEmpty ? t : 'Sus flores favoritas',
+          favoriteFlowers: _parseLines(_itemsCtrl.text),
+          preferredColors: sec,
+          floristNote: ter,
+          imageUrl: media,
+        ),
+      BentoNodeType.careCycle => CareCyclePayload(
+          title: t.isNotEmpty ? t : 'Ciclo & Mimos',
+          lastStartDate: _targetDate,
+          cycleLengthDays: (int.tryParse(sec) ?? 28).clamp(20, 45),
+          comfortCravings: _parseLines(_itemsCtrl.text),
+          careNote: body,
+        ),
+      BentoNodeType.herDreams => () {
+          final prevPayload = widget.existingNode?.payload;
+          final prevDreams = prevPayload is HerDreamsPayload
+              ? prevPayload.dreams
+              : const <PersonalDreamItem>[];
+          return HerDreamsPayload(
+            title: t.isNotEmpty ? t : 'Sus sueños',
+            dreams: _parseLines(_itemsCtrl.text).asMap().entries.map((entry) {
+              final line = entry.value;
+              final idx = line.indexOf(':');
+              final dream = idx > 0 ? line.substring(0, idx).trim() : line;
+              final support = idx > 0 ? line.substring(idx + 1).trim() : '';
+              final prev = prevDreams
+                  .where((e) => e.dream.trim() == dream)
+                  .firstOrNull;
+              return PersonalDreamItem(
+                id: prev?.id ?? 'drm_${entry.key}',
+                dream: dream,
+                howToSupport: support,
+                isAchieved: prev?.isAchieved ?? false,
+              );
+            }).toList(),
+          );
+        }(),
+      BentoNodeType.proudMoments => ProudMomentsPayload(
+          title: t.isNotEmpty ? t : 'Muro de orgullo',
+          entries: _parseLines(_itemsCtrl.text).asMap().entries.map((entry) {
+            final line = entry.value;
+            final pipe = line.indexOf('|');
+            final main = pipe > 0 ? line.substring(0, pipe).trim() : line;
+            final date = pipe > 0 ? line.substring(pipe + 1).trim() : '';
+            final colon = main.indexOf(':');
+            return ProudMomentEntry(
+              title: colon > 0 ? main.substring(0, colon).trim() : main,
+              note: colon > 0 ? main.substring(colon + 1).trim() : '',
+              dateLabel: date,
+              imageUrl: entry.key == 0 ? media : '',
+            );
+          }).toList(),
+        ),
+      BentoNodeType.bookHighlights => BookHighlightsPayload(
+          title: t.isNotEmpty ? t : 'Subrayados de libros',
+          entries: _parseLines(_itemsCtrl.text).map((line) {
+            final pipe = line.indexOf('|');
+            final main = pipe > 0 ? line.substring(0, pipe).trim() : line;
+            final page = pipe > 0 ? line.substring(pipe + 1).trim() : '';
+            final colon = main.indexOf(':');
+            return BookHighlightEntry(
+              quote: colon > 0 ? main.substring(0, colon).trim() : main,
+              bookTitle: colon > 0 ? main.substring(colon + 1).trim() : '',
+              page: page,
+            );
+          }).toList(),
         ),
     };
   }
@@ -3713,6 +3918,8 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           _field('Crédito o nota de la foto', _photographerNoteCtrl,
               'Ej. Foto tomada por Rochy', theme,
               maxLines: 2),
+          _sectionLabel('Nota de voz sobre la foto (opcional)', theme),
+          _voiceRecorderTile(theme),
         ];
 
       case BentoNodeType.flipDetail:
@@ -4590,6 +4797,199 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           _sectionLabel('Papelitos dentro del tarro', theme),
           PersonalKeepsakeLinesEditor(
             type: BentoNodeType.reasonJar,
+            controller: _itemsCtrl,
+            theme: theme,
+          ),
+        ];
+
+      case BentoNodeType.togetherProjects:
+        return <Widget>[
+          _field('Título', _titleCtrl, 'Ej. Cosas que quiero hacer contigo',
+              theme),
+          _sectionLabel('Proyectos y nivel de ganas', theme),
+          PersonalKeepsakeLinesEditor(
+            type: BentoNodeType.togetherProjects,
+            controller: _itemsCtrl,
+            theme: theme,
+          ),
+        ];
+
+      case BentoNodeType.watchReadList:
+        return <Widget>[
+          _field('Título', _titleCtrl, 'Ej. Por ver & Leer juntos', theme),
+          _sectionLabel('Películas, series y libros', theme),
+          PersonalKeepsakeLinesEditor(
+            type: BentoNodeType.watchReadList,
+            controller: _itemsCtrl,
+            theme: theme,
+          ),
+        ];
+
+      case BentoNodeType.dreamHome:
+        return <Widget>[
+          _field('Título', _titleCtrl, 'Ej. Nuestra futura casa', theme),
+          _sourceToggle(
+            theme,
+            phoneLabel: 'Foto de inspiración',
+            linkLabel: 'Foto por link',
+          ),
+          const SizedBox(height: 10),
+          if (!_useLinkSource)
+            _phonePickerCards(
+              theme: theme,
+              galleryTitle: 'Elegir foto',
+              cameraTitle: 'Tomar foto',
+              hasPicked: _mediaLinkCtrl.text.isNotEmpty &&
+                  !_mediaLinkCtrl.text.startsWith('http'),
+              onGallery: () => _pickPhoto(ImageSource.gallery),
+              onCamera: () => _pickPhoto(ImageSource.camera),
+            )
+          else
+            _field('Link de foto (opcional)', _mediaLinkCtrl, 'https://...',
+                theme),
+          const SizedBox(height: 10),
+          _sectionLabel('Ideas por ambiente', theme),
+          PersonalKeepsakeLinesEditor(
+            type: BentoNodeType.dreamHome,
+            controller: _itemsCtrl,
+            theme: theme,
+          ),
+        ];
+
+      case BentoNodeType.careNotes:
+        return <Widget>[
+          _field('Título', _titleCtrl, 'Ej. No olvidar & Alergias', theme),
+          _sectionLabel('Detalles clave para cuidarla', theme),
+          PersonalKeepsakeLinesEditor(
+            type: BentoNodeType.careNotes,
+            controller: _itemsCtrl,
+            theme: theme,
+          ),
+        ];
+
+      case BentoNodeType.herFlowers:
+        return <Widget>[
+          _field('Título', _titleCtrl, 'Ej. Sus flores favoritas', theme),
+          _sourceToggle(
+            theme,
+            phoneLabel: 'Foto de referencia',
+            linkLabel: 'Foto por link',
+          ),
+          const SizedBox(height: 10),
+          if (!_useLinkSource)
+            _phonePickerCards(
+              theme: theme,
+              galleryTitle: 'Elegir foto',
+              cameraTitle: 'Tomar foto',
+              hasPicked: _mediaLinkCtrl.text.isNotEmpty &&
+                  !_mediaLinkCtrl.text.startsWith('http'),
+              onGallery: () => _pickPhoto(ImageSource.gallery),
+              onCamera: () => _pickPhoto(ImageSource.camera),
+            )
+          else
+            _field('Link de foto (opcional)', _mediaLinkCtrl, 'https://...',
+                theme),
+          const SizedBox(height: 10),
+          _sectionLabel('Flores y plantas que ama', theme),
+          PersonalKeepsakeLinesEditor(
+            type: BentoNodeType.herFlowers,
+            controller: _itemsCtrl,
+            theme: theme,
+          ),
+          _field('Colores preferidos', _secondaryCtrl,
+              'Ej. Amarillo girasol, blanco y tonos pastel', theme),
+          _field('Floristería o truco (opcional)', _tertiaryCtrl,
+              'Ej. Sin demasiado relleno verde', theme),
+        ];
+
+      case BentoNodeType.careCycle:
+        return <Widget>[
+          _field('Título', _titleCtrl, 'Ej. Ciclo & Mimos', theme),
+          _sectionLabel('Último día de inicio', theme),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: theme.brandAccent,
+              side: BorderSide(color: theme.borderTint),
+              shape: const StadiumBorder(),
+            ),
+            onPressed: () async {
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: _targetDate,
+                firstDate: DateTime(2020),
+                lastDate: DateTime(2035),
+              );
+              if (picked != null && mounted) {
+                setState(() => _targetDate = picked);
+              }
+            },
+            icon: const Icon(Icons.calendar_today_rounded, size: 15),
+            label: Text(
+              'Inicio: ${_targetDate.day.toString().padLeft(2, '0')}/${_targetDate.month.toString().padLeft(2, '0')}/${_targetDate.year}',
+            ),
+          ),
+          const SizedBox(height: 12),
+          _field('Duración promedio del ciclo (días)', _secondaryCtrl, '28',
+              theme),
+          _sectionLabel('Antojos y mimos que ayudan', theme),
+          PersonalKeepsakeLinesEditor(
+            type: BentoNodeType.careCycle,
+            controller: _itemsCtrl,
+            theme: theme,
+          ),
+          _field('Nota de cuidado (opcional)', _bodyCtrl,
+              'Ej. Bolsa térmica, chocolate oscuro y abrazos tranquilos', theme,
+              maxLines: 2),
+        ];
+
+      case BentoNodeType.herDreams:
+        return <Widget>[
+          _field('Título', _titleCtrl, 'Ej. Sus sueños personales', theme),
+          _sectionLabel('Metas suyas y cómo apoyarla', theme),
+          PersonalKeepsakeLinesEditor(
+            type: BentoNodeType.herDreams,
+            controller: _itemsCtrl,
+            theme: theme,
+          ),
+        ];
+
+      case BentoNodeType.proudMoments:
+        return <Widget>[
+          _field('Título', _titleCtrl, 'Ej. Muro de orgullo', theme),
+          _sourceToggle(
+            theme,
+            phoneLabel: 'Foto del logro',
+            linkLabel: 'Foto por link',
+          ),
+          const SizedBox(height: 10),
+          if (!_useLinkSource)
+            _phonePickerCards(
+              theme: theme,
+              galleryTitle: 'Elegir foto',
+              cameraTitle: 'Tomar foto',
+              hasPicked: _mediaLinkCtrl.text.isNotEmpty &&
+                  !_mediaLinkCtrl.text.startsWith('http'),
+              onGallery: () => _pickPhoto(ImageSource.gallery),
+              onCamera: () => _pickPhoto(ImageSource.camera),
+            )
+          else
+            _field('Link de foto (opcional)', _mediaLinkCtrl, 'https://...',
+                theme),
+          const SizedBox(height: 10),
+          _sectionLabel('Logros y momentos de orgullo', theme),
+          PersonalKeepsakeLinesEditor(
+            type: BentoNodeType.proudMoments,
+            controller: _itemsCtrl,
+            theme: theme,
+          ),
+        ];
+
+      case BentoNodeType.bookHighlights:
+        return <Widget>[
+          _field('Título', _titleCtrl, 'Ej. Subrayados de libros', theme),
+          _sectionLabel('Citas subrayadas', theme),
+          PersonalKeepsakeLinesEditor(
+            type: BentoNodeType.bookHighlights,
             controller: _itemsCtrl,
             theme: theme,
           ),
@@ -5773,6 +6173,9 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           BentoNodeType.locationPin,
           BentoNodeType.polaroidThread,
           BentoNodeType.remindsMeOfYou,
+          BentoNodeType.dreamHome,
+          BentoNodeType.herFlowers,
+          BentoNodeType.proudMoments,
           BentoNodeType.cravingRecipe,
           BentoNodeType.bookMovie,
           BentoNodeType.wardrobeCloset,

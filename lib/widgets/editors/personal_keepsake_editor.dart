@@ -98,13 +98,29 @@ class _PersonalKeepsakeLinesEditorState
       _rows.add(_parseLine(line));
     }
     if (_rows.isEmpty) {
-      _rows.add(_RowDraft(a: '', b: '', c: widget.type == BentoNodeType.bucketList ? 'Pronto' : ''));
+      _rows.add(
+        _RowDraft(
+          a: '',
+          b: '',
+          c: switch (widget.type) {
+            BentoNodeType.bucketList => 'Pronto',
+            BentoNodeType.togetherProjects => '4',
+            BentoNodeType.watchReadList => 'movie|todo',
+            BentoNodeType.careNotes => 'remember',
+            _ => '',
+          },
+        ),
+      );
     }
   }
 
   _RowDraft _parseLine(String line) {
     return switch (widget.type) {
-      BentoNodeType.comfortKit || BentoNodeType.herManual => () {
+      BentoNodeType.comfortKit ||
+      BentoNodeType.herManual ||
+      BentoNodeType.dreamHome ||
+      BentoNodeType.herDreams =>
+        () {
           final idx = line.indexOf(':');
           if (idx > 0) {
             return _RowDraft(
@@ -112,17 +128,20 @@ class _PersonalKeepsakeLinesEditorState
               b: line.substring(idx + 1).trim(),
             );
           }
-          return _RowDraft(a: '', b: line);
+          return _RowDraft(a: line, b: '');
         }(),
-      BentoNodeType.ourDictionary => () {
+      BentoNodeType.ourDictionary ||
+      BentoNodeType.proudMoments ||
+      BentoNodeType.bookHighlights =>
+        () {
           final pipe = line.indexOf('|');
           final main = pipe > 0 ? line.substring(0, pipe).trim() : line;
-          final origin = pipe > 0 ? line.substring(pipe + 1).trim() : '';
+          final third = pipe > 0 ? line.substring(pipe + 1).trim() : '';
           final colon = main.indexOf(':');
           return _RowDraft(
             a: colon > 0 ? main.substring(0, colon).trim() : main,
             b: colon > 0 ? main.substring(colon + 1).trim() : '',
-            c: origin,
+            c: third,
           );
         }(),
       BentoNodeType.bucketList => () {
@@ -130,6 +149,32 @@ class _PersonalKeepsakeLinesEditorState
           final text = pipe > 0 ? line.substring(0, pipe).trim() : line;
           final stage = pipe > 0 ? line.substring(pipe + 1).trim() : 'Pronto';
           return _RowDraft(a: text, c: stage);
+        }(),
+      BentoNodeType.togetherProjects => () {
+          final pipe = line.indexOf('|');
+          final title = pipe > 0 ? line.substring(0, pipe).trim() : line;
+          final eager = pipe > 0 ? line.substring(pipe + 1).trim() : '4';
+          return _RowDraft(a: title, c: eager);
+        }(),
+      BentoNodeType.watchReadList => () {
+          final parts = line.split('|').map((s) => s.trim()).toList();
+          final title = parts.isNotEmpty ? parts[0] : line;
+          final kind = parts.length > 1 && parts[1].isNotEmpty
+              ? parts[1]
+              : 'movie';
+          final status =
+              parts.length > 2 && parts[2].isNotEmpty ? parts[2] : 'todo';
+          return _RowDraft(a: title, b: kind, c: status);
+        }(),
+      BentoNodeType.careNotes => () {
+          final idx = line.indexOf(':');
+          if (idx > 0) {
+            return _RowDraft(
+              c: line.substring(0, idx).trim(),
+              a: line.substring(idx + 1).trim(),
+            );
+          }
+          return _RowDraft(c: 'remember', a: line);
         }(),
       _ => _RowDraft(a: line),
     };
@@ -144,15 +189,29 @@ class _PersonalKeepsakeLinesEditorState
       switch (widget.type) {
         case BentoNodeType.comfortKit:
         case BentoNodeType.herManual:
+        case BentoNodeType.dreamHome:
+        case BentoNodeType.herDreams:
           if (a.isEmpty && b.isEmpty) continue;
           serialized.add(a.isNotEmpty ? '$a: $b' : b);
         case BentoNodeType.ourDictionary:
+        case BentoNodeType.proudMoments:
+        case BentoNodeType.bookHighlights:
           if (a.isEmpty && b.isEmpty) continue;
           final base = b.isNotEmpty ? '$a: $b' : a;
           serialized.add(c.isNotEmpty ? '$base | $c' : base);
         case BentoNodeType.bucketList:
+        case BentoNodeType.togetherProjects:
           if (a.isEmpty) continue;
           serialized.add(c.isNotEmpty ? '$a | $c' : a);
+        case BentoNodeType.watchReadList:
+          if (a.isEmpty) continue;
+          final kind = b.isNotEmpty ? b : 'movie';
+          final status = c.isNotEmpty ? c : 'todo';
+          serialized.add('$a | $kind | $status');
+        case BentoNodeType.careNotes:
+          if (a.isEmpty) continue;
+          final cat = c.isNotEmpty ? c : 'remember';
+          serialized.add('$cat: $a');
         default:
           if (a.isEmpty) continue;
           serialized.add(a);
@@ -220,6 +279,13 @@ class _PersonalKeepsakeLinesEditorState
             'Helado',
             'Canción',
           ],
+        BentoNodeType.dreamHome => const <String>[
+            'Sala',
+            'Cocina',
+            'Rincón de café',
+            'Plantas',
+            'Cuarto',
+          ],
         _ => const <String>[],
       };
 
@@ -230,6 +296,15 @@ class _PersonalKeepsakeLinesEditorState
         BentoNodeType.ourDictionary => 'Añadir palabra o apodo',
         BentoNodeType.bucketList => 'Añadir sueño o meta',
         BentoNodeType.reasonJar => 'Añadir papelito',
+        BentoNodeType.togetherProjects => 'Añadir proyecto juntos',
+        BentoNodeType.watchReadList => 'Añadir película, serie o libro',
+        BentoNodeType.dreamHome => 'Añadir idea de hogar',
+        BentoNodeType.careNotes => 'Añadir nota de cuidado',
+        BentoNodeType.herFlowers => 'Añadir flor o planta',
+        BentoNodeType.careCycle => 'Añadir antojo o mimo',
+        BentoNodeType.herDreams => 'Añadir sueño suyo',
+        BentoNodeType.proudMoments => 'Añadir logro',
+        BentoNodeType.bookHighlights => 'Añadir subrayado',
         _ => 'Añadir',
       };
 
@@ -474,12 +549,276 @@ class _PersonalKeepsakeLinesEditorState
           decoration:
               _miniDeco('Papelito #${index + 1}: Una razón bonita…', theme),
         ),
+      BentoNodeType.togetherProjects => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            TextField(
+              controller: row.ctrlA,
+              onChanged: (_) => _syncToController(),
+              style: RochyTypography.sansBody(theme.inkPrimary, fontSize: 13),
+              decoration:
+                  _miniDeco('Ej. Cocinar ramen casero, clase de cerámica…', theme),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: <Widget>[
+                Text(
+                  'Ganas:',
+                  style: RochyTypography.metadata(theme.inkSecondary, fontSize: 11),
+                ),
+                const SizedBox(width: 8),
+                for (var lvl = 1; lvl <= 5; lvl++)
+                  GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => row.ctrlC.text = '$lvl');
+                      _syncToController();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Icon(
+                        Icons.circle,
+                        size: 13,
+                        color: (int.tryParse(row.ctrlC.text) ?? 4) >= lvl
+                            ? theme.terracotta
+                            : theme.borderTint,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      BentoNodeType.watchReadList => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            TextField(
+              controller: row.ctrlA,
+              onChanged: (_) => _syncToController(),
+              style: RochyTypography.sansBody(theme.inkPrimary, fontSize: 13),
+              decoration: _miniDeco('Título de película, serie o libro…', theme),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: <Widget>[
+                for (final k in const <({String id, String label})>[
+                  (id: 'movie', label: 'Película'),
+                  (id: 'series', label: 'Serie'),
+                  (id: 'book', label: 'Libro'),
+                ])
+                  GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => row.ctrlB.text = k.id);
+                      _syncToController();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: (row.ctrlB.text.isEmpty ? 'movie' : row.ctrlB.text) ==
+                                k.id
+                            ? theme.espresso
+                            : theme.canvasBackground,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        k.label,
+                        style: RochyTypography.metadata(
+                          (row.ctrlB.text.isEmpty ? 'movie' : row.ctrlB.text) ==
+                                  k.id
+                              ? const Color(0xFFFAF7F2)
+                              : theme.inkSecondary,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                for (final st in const <({String id, String label})>[
+                  (id: 'todo', label: 'Por ver'),
+                  (id: 'watching', label: 'Viendo'),
+                  (id: 'done', label: 'Visto'),
+                ])
+                  GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => row.ctrlC.text = st.id);
+                      _syncToController();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: (row.ctrlC.text.isEmpty ? 'todo' : row.ctrlC.text) ==
+                                st.id
+                            ? theme.brandAccent
+                            : theme.canvasBackground,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        st.label,
+                        style: RochyTypography.metadata(
+                          (row.ctrlC.text.isEmpty ? 'todo' : row.ctrlC.text) ==
+                                  st.id
+                              ? const Color(0xFFFAF7F2)
+                              : theme.inkSecondary,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      BentoNodeType.dreamHome => Column(
+          children: <Widget>[
+            TextField(
+              controller: row.ctrlA,
+              onChanged: (_) => _syncToController(),
+              style: RochyTypography.sansTitle(theme.inkPrimary, fontSize: 12.8),
+              decoration: _miniDeco('Ambiente (ej. Sala, Cocina, Café…)', theme),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: row.ctrlB,
+              maxLines: 2,
+              onChanged: (_) => _syncToController(),
+              style: RochyTypography.sansBody(theme.inkPrimary, fontSize: 12.8),
+              decoration:
+                  _miniDeco('Idea o detalle soñado para ese rincón…', theme),
+            ),
+          ],
+        ),
+      BentoNodeType.careNotes => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Wrap(
+              spacing: 6,
+              children: const <({String id, String label})>[
+                (id: 'dislike', label: 'No le gusta'),
+                (id: 'allergy', label: 'Alergia'),
+                (id: 'remember', label: 'Recordar'),
+              ].map((cat) {
+                final cur = row.ctrlC.text.isEmpty ? 'remember' : row.ctrlC.text;
+                final selected = cur == cat.id;
+                return GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => row.ctrlC.text = cat.id);
+                    _syncToController();
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected ? theme.terracotta : theme.canvasBackground,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      cat.label,
+                      style: RochyTypography.metadata(
+                        selected ? const Color(0xFFFAF7F2) : theme.inkSecondary,
+                        fontSize: 10.2,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: row.ctrlA,
+              onChanged: (_) => _syncToController(),
+              style: RochyTypography.sansBody(theme.inkPrimary, fontSize: 13),
+              decoration:
+                  _miniDeco('Ej. Sin cebolla cruda, le da frío en cine…', theme),
+            ),
+          ],
+        ),
+      BentoNodeType.herDreams => Column(
+          children: <Widget>[
+            TextField(
+              controller: row.ctrlA,
+              onChanged: (_) => _syncToController(),
+              style: RochyTypography.sansTitle(theme.inkPrimary, fontSize: 13),
+              decoration: _miniDeco('Sueño o meta personal suya…', theme),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: row.ctrlB,
+              onChanged: (_) => _syncToController(),
+              style: RochyTypography.sansBody(theme.inkPrimary, fontSize: 12.6),
+              decoration: _miniDeco('Cómo apoyarla (opcional)…', theme),
+            ),
+          ],
+        ),
+      BentoNodeType.proudMoments => Column(
+          children: <Widget>[
+            TextField(
+              controller: row.ctrlA,
+              onChanged: (_) => _syncToController(),
+              style: RochyTypography.sansTitle(theme.inkPrimary, fontSize: 13),
+              decoration: _miniDeco('Logro o momento de orgullo…', theme),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: row.ctrlB,
+              onChanged: (_) => _syncToController(),
+              style: RochyTypography.sansBody(theme.inkPrimary, fontSize: 12.6),
+              decoration: _miniDeco('Nota breve de por qué te llenó de orgullo…', theme),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: row.ctrlC,
+              onChanged: (_) => _syncToController(),
+              style: RochyTypography.metadata(theme.inkSecondary, fontSize: 12),
+              decoration: _miniDeco('Fecha (opcional, ej. Dic 2026)', theme),
+            ),
+          ],
+        ),
+      BentoNodeType.bookHighlights => Column(
+          children: <Widget>[
+            TextField(
+              controller: row.ctrlA,
+              maxLines: 3,
+              onChanged: (_) => _syncToController(),
+              style: RochyTypography.sansBody(theme.inkPrimary, fontSize: 12.8),
+              decoration: _miniDeco('Cita o pasaje subrayado…', theme),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: row.ctrlB,
+              onChanged: (_) => _syncToController(),
+              style: RochyTypography.sansTitle(theme.inkPrimary, fontSize: 12.6),
+              decoration: _miniDeco('Libro y autor (ej. El Principito)', theme),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: row.ctrlC,
+              onChanged: (_) => _syncToController(),
+              style: RochyTypography.metadata(theme.inkSecondary, fontSize: 12),
+              decoration: _miniDeco('Página (opcional, ej. 42)', theme),
+            ),
+          ],
+        ),
       _ => TextField(
           controller: row.ctrlA,
           maxLines: 2,
           onChanged: (_) => _syncToController(),
           style: RochyTypography.sansBody(theme.inkPrimary, fontSize: 13),
-          decoration: _miniDeco('Vi esto y pensé en ti…', theme),
+          decoration: _miniDeco('Escribe un detalle…', theme),
         ),
     };
   }

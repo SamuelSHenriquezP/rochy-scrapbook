@@ -4,6 +4,7 @@ import 'photo_tone.dart';
 
 part 'keepsake_payloads.dart';
 part 'personal_keepsake_payloads.dart';
+part 'curated_modules_payloads.dart';
 
 /// Tipos polimórficos de módulos soportados dentro del grafo relacional de Rochy.
 enum BentoNodeType {
@@ -38,7 +39,16 @@ enum BentoNodeType {
   remindsMeOfYou,
   ourDictionary,
   bucketList,
-  reasonJar;
+  reasonJar,
+  togetherProjects,
+  watchReadList,
+  dreamHome,
+  careNotes,
+  herFlowers,
+  careCycle,
+  herDreams,
+  proudMoments,
+  bookHighlights;
 
   static BentoNodeType fromWire(String raw) {
     return BentoNodeType.values.firstWhere(
@@ -80,6 +90,15 @@ enum BentoNodeType {
         BentoNodeType.ourDictionary => 'Diccionario Nuestro',
         BentoNodeType.bucketList => 'Sueños & Metas',
         BentoNodeType.reasonJar => 'Tarro de Razones',
+        BentoNodeType.togetherProjects => 'Proyectos Juntos',
+        BentoNodeType.watchReadList => 'Por Ver & Leer',
+        BentoNodeType.dreamHome => 'Nuestra Futura Casa',
+        BentoNodeType.careNotes => 'No Olvidar & Alergias',
+        BentoNodeType.herFlowers => 'Sus Flores & Plantas',
+        BentoNodeType.careCycle => 'Ciclo & Mimos',
+        BentoNodeType.herDreams => 'Sus Sueños',
+        BentoNodeType.proudMoments => 'Muro de Orgullo',
+        BentoNodeType.bookHighlights => 'Subrayados de Libros',
       };
 
   String displayNameFor({required bool aboutHim}) => switch (this) {
@@ -87,6 +106,10 @@ enum BentoNodeType {
           aboutHim ? 'Él es… (Rasgos)' : 'Ella es… (Rasgos)',
         BentoNodeType.herManual =>
           aboutHim ? 'Manual de Él' : 'Manual de Ella',
+        BentoNodeType.herFlowers =>
+          aboutHim ? 'Sus Plantas & Flores' : 'Sus Flores & Plantas',
+        BentoNodeType.herDreams =>
+          aboutHim ? 'Sus Sueños' : 'Sus Sueños',
         _ => displayName,
       };
 
@@ -145,6 +168,24 @@ enum BentoNodeType {
           'Sueños y metas por etapas con barra de progreso y foto',
         BentoNodeType.reasonJar =>
           'Frasco interactivo que saca una razón al azar al tocarlo',
+        BentoNodeType.togetherProjects =>
+          'Cosas que quieren aprender o crear juntos con nivel de ganas',
+        BentoNodeType.watchReadList =>
+          'Libros, películas y series por ver, viendo o terminados juntos',
+        BentoNodeType.dreamHome =>
+          'Ideas y fotos por ambiente para su futuro hogar juntos',
+        BentoNodeType.careNotes =>
+          'Alergias, gustos y detalles clave para cuidarla sin olvidar',
+        BentoNodeType.herFlowers =>
+          'Guía botánica de sus flores favoritas, colores y floristería',
+        BentoNodeType.careCycle =>
+          'Seguimiento suave del ciclo con días de mimos y antojos',
+        BentoNodeType.herDreams =>
+          'Metas personales suyas y cómo apoyarla en cada paso',
+        BentoNodeType.proudMoments =>
+          'Sus logros y momentos donde se lució con fecha y foto',
+        BentoNodeType.bookHighlights =>
+          'Pasajes y frases subrayadas de libros con autor y página',
       };
 
   String shortDescriptionFor({required bool aboutHim}) => switch (this) {
@@ -786,6 +827,15 @@ class BentoNode {
         final OurDictionaryPayload p => p.title,
         final BucketListPayload p => p.title,
         final ReasonJarPayload p => p.title,
+        final TogetherProjectsPayload p => p.title,
+        final WatchReadListPayload p => p.title,
+        final DreamHomePayload p => p.title,
+        final CareNotesPayload p => p.title,
+        final HerFlowersPayload p => p.title,
+        final CareCyclePayload p => p.title,
+        final HerDreamsPayload p => p.title,
+        final ProudMomentsPayload p => p.title,
+        final BookHighlightsPayload p => p.title,
       };
 
   /// Coordenadas reales si el nodo representa un rincón o memoria geolocalizada.
@@ -1086,6 +1136,15 @@ sealed class BentoPayload {
       BentoNodeType.ourDictionary => OurDictionaryPayload.fromJson(json),
       BentoNodeType.bucketList => BucketListPayload.fromJson(json),
       BentoNodeType.reasonJar => ReasonJarPayload.fromJson(json),
+      BentoNodeType.togetherProjects => TogetherProjectsPayload.fromJson(json),
+      BentoNodeType.watchReadList => WatchReadListPayload.fromJson(json),
+      BentoNodeType.dreamHome => DreamHomePayload.fromJson(json),
+      BentoNodeType.careNotes => CareNotesPayload.fromJson(json),
+      BentoNodeType.herFlowers => HerFlowersPayload.fromJson(json),
+      BentoNodeType.careCycle => CareCyclePayload.fromJson(json),
+      BentoNodeType.herDreams => HerDreamsPayload.fromJson(json),
+      BentoNodeType.proudMoments => ProudMomentsPayload.fromJson(json),
+      BentoNodeType.bookHighlights => BookHighlightsPayload.fromJson(json),
     };
   }
 }
@@ -1099,6 +1158,7 @@ class PhotoHeroPayload extends BentoPayload {
     required this.locationLabel,
     required this.storyBody,
     this.photographerNote = '',
+    this.voiceNoteSource = '',
     this.latitude,
     this.longitude,
   });
@@ -1109,6 +1169,7 @@ class PhotoHeroPayload extends BentoPayload {
   final String locationLabel;
   final String storyBody;
   final String photographerNote;
+  final String voiceNoteSource;
   final double? latitude;
   final double? longitude;
 
@@ -1119,6 +1180,7 @@ class PhotoHeroPayload extends BentoPayload {
     String? locationLabel,
     String? storyBody,
     String? photographerNote,
+    String? voiceNoteSource,
     double? latitude,
     double? longitude,
     bool clearCoordinates = false,
@@ -1130,6 +1192,7 @@ class PhotoHeroPayload extends BentoPayload {
       locationLabel: locationLabel ?? this.locationLabel,
       storyBody: storyBody ?? this.storyBody,
       photographerNote: photographerNote ?? this.photographerNote,
+      voiceNoteSource: voiceNoteSource ?? this.voiceNoteSource,
       latitude: clearCoordinates ? null : (latitude ?? this.latitude),
       longitude: clearCoordinates ? null : (longitude ?? this.longitude),
     );
@@ -1143,6 +1206,7 @@ class PhotoHeroPayload extends BentoPayload {
         'locationLabel': locationLabel,
         'storyBody': storyBody,
         'photographerNote': photographerNote,
+        if (voiceNoteSource.isNotEmpty) 'voiceNoteSource': voiceNoteSource,
         if (latitude != null) 'latitude': latitude,
         if (longitude != null) 'longitude': longitude,
       };
@@ -1155,6 +1219,7 @@ class PhotoHeroPayload extends BentoPayload {
       locationLabel: json['locationLabel'] as String? ?? '',
       storyBody: json['storyBody'] as String? ?? '',
       photographerNote: json['photographerNote'] as String? ?? '',
+      voiceNoteSource: json['voiceNoteSource'] as String? ?? '',
       latitude: (json['latitude'] as num?)?.toDouble(),
       longitude: (json['longitude'] as num?)?.toDouble(),
     );

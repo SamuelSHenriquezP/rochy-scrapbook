@@ -18,6 +18,7 @@ import 'cards/checklist_card_widget.dart';
 import 'cards/couple_question_card_widget.dart';
 import 'cards/countdown_card_widget.dart';
 import 'cards/craving_recipe_card_widget.dart';
+import 'cards/curated_modules_card_widget.dart';
 import 'cards/flip_3d_card_widget.dart';
 import 'cards/gift_wish_card_widget.dart';
 import 'cards/habit_chips_card_widget.dart';
@@ -224,6 +225,21 @@ Widget buildPolymorphicBentoCard({
     BucketListPayload() ||
     ReasonJarPayload() =>
       PersonalKeepsakeCardWidget(
+        node: node,
+        theme: theme,
+        relationHighlight: highlight,
+        showPaperGrain: showPaperGrain,
+      ),
+    TogetherProjectsPayload() ||
+    WatchReadListPayload() ||
+    DreamHomePayload() ||
+    CareNotesPayload() ||
+    HerFlowersPayload() ||
+    CareCyclePayload() ||
+    HerDreamsPayload() ||
+    ProudMomentsPayload() ||
+    BookHighlightsPayload() =>
+      CuratedModulesCardWidget(
         node: node,
         theme: theme,
         relationHighlight: highlight,
