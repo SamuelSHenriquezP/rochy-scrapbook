@@ -2445,9 +2445,9 @@ class _AtmospherePatternPainter extends CustomPainter {
       oldDelegate.mode != mode || oldDelegate.color != color;
 }
 
-/// Mantiene vivas las 5 pestañas preservando scroll y mapa, pero con transición
-/// suave de opacidad al cambiar de vista.
-class _SmoothTabStack extends StatelessWidget {
+/// Mantiene vivas las 5 pestañas preservando scroll y mapa con [IndexedStack]
+/// (solo se dibuja una pestaña a la vez) y una entrada suave al cambiar.
+class _SmoothTabStack extends StatefulWidget {
   const _SmoothTabStack({
     required this.index,
     required this.children,
@@ -2457,24 +2457,45 @@ class _SmoothTabStack extends StatelessWidget {
   final List<Widget> children;
 
   @override
+  State<_SmoothTabStack> createState() => _SmoothTabStackState();
+}
+
+class _SmoothTabStackState extends State<_SmoothTabStack>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 170),
+    value: 1.0,
+  );
+  late final Animation<double> _opacity = Tween<double>(
+    begin: 0.72,
+    end: 1.0,
+  ).animate(
+    CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+  );
+
+  @override
+  void didUpdateWidget(covariant _SmoothTabStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.index != widget.index) {
+      _controller.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: List<Widget>.generate(children.length, (i) {
-        final active = i == index;
-        return IgnorePointer(
-          ignoring: !active,
-          child: TickerMode(
-            enabled: active,
-            child: AnimatedOpacity(
-              duration: const Duration(milliseconds: 210),
-              curve: Curves.easeOutCubic,
-              opacity: active ? 1.0 : 0.0,
-              child: children[i],
-            ),
-          ),
-        );
-      }),
+    return FadeTransition(
+      opacity: _opacity,
+      child: IndexedStack(
+        index: widget.index,
+        children: widget.children,
+      ),
     );
   }
 }
