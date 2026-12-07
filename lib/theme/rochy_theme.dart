@@ -169,6 +169,24 @@ class RochyThemeData {
         bodyColor: inkPrimary,
         displayColor: inkPrimary,
       ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor:
+            brightness == Brightness.dark ? ivorySurface : espresso,
+        contentTextStyle: RochyTypography.sansBody(
+          const Color(0xFFFAF7F2),
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
+        actionTextColor: haloColor,
+        elevation: 6,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(
+            color: Colors.white.withValues(alpha: 0.14),
+          ),
+        ),
+      ),
       splashFactory: InkSparkle.splashFactory,
     );
   }

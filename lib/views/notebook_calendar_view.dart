@@ -121,33 +121,61 @@ class _NotebookCalendarViewState extends ConsumerState<NotebookCalendarView> {
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
-      showDragHandle: true,
+      backgroundColor: Colors.transparent,
       constraints: const BoxConstraints(maxWidth: 620),
       builder: (context) => Consumer(builder: (context, ref, _) {
         final current = ref.watch(bentoCanvasProvider);
+        final sheetTheme = ref.watch(activeRochyThemeProvider);
         final updated = current.visibleNotebooks
             .where((book) => book.entity.id == entry.notebook.id)
             .firstOrNull
             ?.nodes
             .where((node) => node.id == entry.node.id)
             .firstOrNull;
-        if (updated == null || current.isHiddenSurpriseForViewer(updated)) {
-          return const Padding(
-              padding: EdgeInsets.all(24),
-              child: Text('Tarjeta no disponible.'));
-        }
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 20),
-            child: SizedBox(
-              height: 220,
-              width: double.infinity,
-              child: buildPolymorphicBentoCard(
-                node: updated,
-                theme: ref.watch(activeRochyThemeProvider),
-                showPaperGrain: current.showPaperGrain,
-              ),
+        return Container(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+          decoration: BoxDecoration(
+            color: sheetTheme.canvasBackground,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            border: Border.all(color: sheetTheme.borderTint),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: sheetTheme.inkSecondary.withValues(alpha: 0.28),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                if (updated == null ||
+                    current.isHiddenSurpriseForViewer(updated))
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'Tarjeta no disponible.',
+                      style: RochyTypography.sansBody(
+                        sheetTheme.inkSecondary,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  )
+                else
+                  SizedBox(
+                    height: 220,
+                    width: double.infinity,
+                    child: buildPolymorphicBentoCard(
+                      node: updated,
+                      theme: sheetTheme,
+                      showPaperGrain: current.showPaperGrain,
+                    ),
+                  ),
+              ],
             ),
           ),
         );
@@ -187,10 +215,24 @@ class _NotebookCalendarViewState extends ConsumerState<NotebookCalendarView> {
                   children: [
                     Row(children: [
                       Expanded(
-                          child: Text('Calendario',
-                              style: RochyTypography.brandTitle(
-                                  theme.inkPrimary))),
-                      TextButton(
+                        child: Text(
+                          'Calendario',
+                          style: RochyTypography.brandTitle(theme.brandAccent)
+                              .copyWith(fontSize: 26),
+                        ),
+                      ),
+                      FilledButton.tonal(
+                        style: FilledButton.styleFrom(
+                          backgroundColor:
+                              theme.brandAccent.withValues(alpha: 0.12),
+                          foregroundColor: theme.brandAccent,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 6,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          shape: const StadiumBorder(),
+                        ),
                         onPressed: () => setState(() {
                           _selected = today;
                           _monthAgenda = false;
@@ -199,14 +241,22 @@ class _NotebookCalendarViewState extends ConsumerState<NotebookCalendarView> {
                       ),
                     ]),
                     const SizedBox(height: 12),
-                    Card(
-                      margin: EdgeInsets.zero,
-                      color: theme.ivorySurface,
-                      elevation: 0,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 8),
-                        child: Column(children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: theme.ivorySurface,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: theme.borderTint),
+                        boxShadow: <BoxShadow>[
+                          BoxShadow(
+                            color: theme.espresso.withValues(alpha: 0.06),
+                            blurRadius: 16,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: Column(children: [
                           Row(children: [
                             IconButton(
                               tooltip: 'Mes anterior',
@@ -238,9 +288,10 @@ class _NotebookCalendarViewState extends ConsumerState<NotebookCalendarView> {
                               Expanded(
                                   child: Center(
                                       child: Text(label,
-                                          style: TextStyle(
-                                              color: theme.inkSecondary,
-                                              fontSize: 12)))),
+                                          style: RochyTypography.metadata(
+                                              theme.inkSecondary,
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600)))),
                           ]),
                           const SizedBox(height: 6),
                           for (var i = 0; i < offset + days; i += 7)
@@ -256,64 +307,190 @@ class _NotebookCalendarViewState extends ConsumerState<NotebookCalendarView> {
                                                 theme)
                                             : const SizedBox.shrink()),
                             ]),
-                        ]),
-                      ),
+                      ]),
                     ),
-                    const SizedBox(height: 10),
-                    Wrap(spacing: 12, runSpacing: 5, children: [
+                    const SizedBox(height: 12),
+                    Wrap(spacing: 14, runSpacing: 6, children: [
                       for (final kind in CalendarEntryKind.values)
                         Row(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(kind.icon, size: 15, color: kind.color(theme)),
-                          const SizedBox(width: 4),
+                          Icon(kind.icon, size: 14, color: kind.color(theme)),
+                          const SizedBox(width: 5),
                           Text(kind.label,
-                              style: TextStyle(
-                                  color: theme.inkSecondary, fontSize: 12)),
+                              style: RochyTypography.metadata(
+                                  theme.inkSecondary,
+                                  fontSize: 11.5)),
                         ]),
                     ]),
                     const SizedBox(height: 14),
-                    Wrap(spacing: 8, children: [
-                      ChoiceChip(
-                          label: const Text('Día'),
-                          selected: !_monthAgenda,
-                          onSelected: (_) =>
-                              setState(() => _monthAgenda = false)),
-                      ChoiceChip(
-                          label: const Text('Agenda del mes'),
-                          selected: _monthAgenda,
-                          onSelected: (_) =>
-                              setState(() => _monthAgenda = true)),
-                    ]),
-                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: theme.sandSurface,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => setState(() => _monthAgenda = false),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: !_monthAgenda
+                                      ? theme.ivorySurface
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  'Día',
+                                  textAlign: TextAlign.center,
+                                  style: RochyTypography.sansTitle(
+                                    !_monthAgenda
+                                        ? theme.brandAccent
+                                        : theme.inkSecondary,
+                                    fontSize: 12.8,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => setState(() => _monthAgenda = true),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: _monthAgenda
+                                      ? theme.ivorySurface
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  'Agenda del mes',
+                                  textAlign: TextAlign.center,
+                                  style: RochyTypography.sansTitle(
+                                    _monthAgenda
+                                        ? theme.brandAccent
+                                        : theme.inkSecondary,
+                                    fontSize: 12.8,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
                     Text(
                         _monthAgenda
                             ? _months[month.month - 1]
                             : '${_selected.day} de ${_months[month.month - 1].toLowerCase()}',
-                        style:
-                            RochyTypography.cardSerifTitle(theme.inkPrimary)),
+                        style: RochyTypography.cardSerifTitle(
+                            theme.inkPrimary,
+                            fontSize: 18.5)),
+                    const SizedBox(height: 8),
                     if (visible.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 18),
+                        decoration: BoxDecoration(
+                          color: theme.ivorySurface.withValues(alpha: 0.72),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: theme.borderTint),
+                        ),
                         child: Text(
-                            _monthAgenda
-                                ? 'Sin eventos este mes.'
-                                : 'Sin eventos para este día.',
-                            style: TextStyle(color: theme.inkSecondary)),
+                          _monthAgenda
+                              ? 'Sin eventos este mes.'
+                              : 'Sin eventos para este día.',
+                          textAlign: TextAlign.center,
+                          style: RochyTypography.sansBody(
+                            theme.inkSecondary,
+                            fontSize: 13,
+                          ),
+                        ),
                       ),
                     for (final entry in visible)
-                      ListTile(
-                        leading: Icon(entry.kind.icon,
-                            color: entry.kind.color(theme)),
-                        title: Text(entry.node.displayTitle),
-                        subtitle: Text([
-                          if (_monthAgenda)
-                            '${entry.date.day}/${entry.date.month}',
-                          if (entry.kind == CalendarEntryKind.reminder)
-                            TimeOfDay.fromDateTime(entry.date).format(context),
-                          entry.kind.label,
-                          entry.notebook.name,
-                        ].join(' · ')),
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => _openCard(entry),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () => _openCard(entry),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 13, vertical: 11),
+                            decoration: BoxDecoration(
+                              color: theme.ivorySurface,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(color: theme.borderTint),
+                            ),
+                            child: Row(
+                              children: <Widget>[
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: entry.kind
+                                        .color(theme)
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                  child: Icon(
+                                    entry.kind.icon,
+                                    size: 18,
+                                    color: entry.kind.color(theme),
+                                  ),
+                                ),
+                                const SizedBox(width: 11),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Text(
+                                        entry.node.displayTitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: RochyTypography.sansTitle(
+                                          theme.inkPrimary,
+                                          fontSize: 13.8,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        [
+                                          if (_monthAgenda)
+                                            '${entry.date.day}/${entry.date.month}',
+                                          if (entry.kind ==
+                                              CalendarEntryKind.reminder)
+                                            TimeOfDay.fromDateTime(entry.date)
+                                                .format(context),
+                                          entry.kind.label,
+                                          entry.notebook.name,
+                                        ].join(' · '),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: RochyTypography.metadata(
+                                          theme.inkSecondary,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: theme.inkSecondary,
+                                  size: 19,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                   ],
                 ),
