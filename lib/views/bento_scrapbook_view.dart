@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import '../models/bento_node.dart';
 import '../providers/bento_canvas_provider.dart';
 import '../services/rochy_backup_service.dart';
+import '../services/rochy_share_receiver.dart';
 import '../theme/rochy_theme.dart';
 import '../widgets/bento_order_picker.dart';
 import '../widgets/editors/couple_sync_sheet.dart';
@@ -25,11 +26,33 @@ import 'notebook_calendar_view.dart';
 /// Combina el lienzo Bento Scrapbook en la pestaña [Home] con vistas finitas y
 /// coherentes para [Moments] (grafo por etiquetas), [Map] (lugares con historia)
 /// y [Settings] (temas editoriales, textura de papel y perfil de entidad).
-class BentoScrapbookView extends ConsumerWidget {
+class BentoScrapbookView extends ConsumerStatefulWidget {
   const BentoScrapbookView({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BentoScrapbookView> createState() => _BentoScrapbookViewState();
+}
+
+class _BentoScrapbookViewState extends ConsumerState<BentoScrapbookView> {
+  @override
+  void initState() {
+    super.initState();
+    RochyShareReceiver.attachListener(_handleIncomingShare);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final initial = await RochyShareReceiver.consumeInitialShare();
+      if (initial != null && mounted) {
+        _handleIncomingShare(initial);
+      }
+    });
+  }
+
+  void _handleIncomingShare(IncomingSharePayload share) {
+    if (!mounted) return;
+    showIncomingShareSheet(context, ref, share);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final canvas = ref.watch(bentoCanvasProvider);
     final theme = ref.watch(activeRochyThemeProvider);
 

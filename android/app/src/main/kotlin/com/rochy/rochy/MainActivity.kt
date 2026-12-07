@@ -1,5 +1,6 @@
 package com.rochy.rochy
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -9,6 +10,10 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -25,9 +30,23 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val MEDIA_CHANNEL = "com.rochy.rochy/media_processor"
         private const val HOME_WIDGET_CHANNEL = "com.rochy.rochy/home_widget"
+        private const val SHARE_INTENT_CHANNEL = "com.rochy.rochy/share_intent"
     }
 
     private val mediaExecutor = Executors.newSingleThreadExecutor()
+    private var shareChannel: MethodChannel? = null
+    private var pendingSharePayload: Map<String, Any>? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleIncomingShareIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingShareIntent(intent)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -63,6 +82,117 @@ class MainActivity : FlutterFragmentActivity() {
                     result.notImplemented()
                 }
             }
+        shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_INTENT_CHANNEL)
+        shareChannel?.setMethodCallHandler { call, result ->
+            if (call.method == "getInitialShare") {
+                val payload = pendingSharePayload
+                pendingSharePayload = null
+                result.success(payload)
+            } else {
+                result.notImplemented()
+            }
+        }
+    }
+
+    private fun handleIncomingShareIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action ?: return
+        val type = intent.type ?: return
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
+
+        val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: ""
+        val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim() ?: ""
+
+        if (action == Intent.ACTION_SEND && type.startsWith("text/")) {
+            if (sharedText.isEmpty() && sharedSubject.isEmpty()) return
+            deliverSharePayload(
+                hashMapOf(
+                    "kind" to "text",
+                    "text" to sharedText,
+                    "subject" to sharedSubject,
+                    "paths" to emptyList<String>()
+                )
+            )
+            return
+        }
+
+        val uris = ArrayList<Uri>()
+        if (action == Intent.ACTION_SEND) {
+            val single = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (single != null) uris.add(single)
+        } else if (action == Intent.ACTION_SEND_MULTIPLE) {
+            val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+            }
+            if (list != null) uris.addAll(list)
+        }
+        if (uris.isEmpty()) return
+
+        val isVideo = type.startsWith("video/")
+        mediaExecutor.execute {
+            val savedPaths = ArrayList<String>()
+            val mediaDir = File(filesDir, "rochy_media")
+            mediaDir.mkdirs()
+            val stamp = System.currentTimeMillis()
+            for ((index, uri) in uris.withIndex()) {
+                val copied = copySharedUriToFile(uri, mediaDir, stamp, index, isVideo)
+                if (copied != null) savedPaths.add(copied)
+            }
+            if (savedPaths.isEmpty()) return@execute
+            val kind = when {
+                isVideo -> "video"
+                savedPaths.size > 1 -> "images"
+                else -> "image"
+            }
+            val payload = hashMapOf<String, Any>(
+                "kind" to kind,
+                "text" to sharedText,
+                "subject" to sharedSubject,
+                "paths" to savedPaths
+            )
+            runOnUiThread { deliverSharePayload(payload) }
+        }
+    }
+
+    private fun copySharedUriToFile(
+        uri: Uri,
+        targetDir: File,
+        stamp: Long,
+        index: Int,
+        isVideo: Boolean
+    ): String? {
+        return try {
+            val mime = contentResolver.getType(uri)
+            val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+                ?: if (isVideo) "mp4" else "jpg"
+            val outFile = File(targetDir, "shared_${stamp}_$index.$ext")
+            contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(outFile).use { output ->
+                    input.copyTo(output)
+                    output.flush()
+                }
+            } ?: return null
+            if (outFile.length() > 0L) outFile.absolutePath else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun deliverSharePayload(payload: Map<String, Any>) {
+        val channel = shareChannel
+        if (channel != null) {
+            channel.invokeMethod("onShareReceived", payload)
+        } else {
+            pendingSharePayload = payload
+        }
     }
 
     private fun handleCropAndCompressImage(call: MethodCall, result: MethodChannel.Result) {
