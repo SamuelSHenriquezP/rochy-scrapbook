@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -224,11 +225,13 @@ class _RochyRealMapTabState extends ConsumerState<RochyRealMapTab> {
       _moveMap(pts.first, 15.8);
       return;
     }
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final bottomClearance = math.max(bottomInset, 76.0) + 12.0;
     final bounds = LatLngBounds.fromPoints(pts);
     _mapController.fitCamera(
       CameraFit.bounds(
         bounds: bounds,
-        padding: const EdgeInsets.fromLTRB(54, 110, 54, 190),
+        padding: EdgeInsets.fromLTRB(54, 128, 54, bottomClearance + 220),
       ),
     );
   }
@@ -599,6 +602,13 @@ class _RochyRealMapTabState extends ConsumerState<RochyRealMapTab> {
         ? _selectedNodeId
         : (geoNodes.isNotEmpty ? geoNodes.first.id : null);
 
+    // Espacio libre sobre la barra de navegación inferior flotante
+    final dockInset = MediaQuery.paddingOf(context).bottom;
+    final bottomClearance = math.max(dockInset, 76.0) + 12.0;
+    final curvedRoutePoints = (_showTravelRoute && geoNodes.length >= 2)
+        ? _buildCurvedRoutePoints(geoNodes)
+        : const <LatLng>[];
+
     return Stack(
       children: <Widget>[
         // Mapa interactivo real a pantalla completa
@@ -624,21 +634,34 @@ class _RochyRealMapTabState extends ConsumerState<RochyRealMapTab> {
           ),
           children: <Widget>[
             const OpenStreetMapTiles(),
-            if (_showTravelRoute && geoNodes.length >= 2)
+            if (curvedRoutePoints.length >= 2)
               PolylineLayer(
                 polylines: <Polyline>[
+                  // Halo cálido exterior para dar profundidad sobre el mapa
                   Polyline(
-                    points: geoNodes
-                        .map(
-                          (n) => LatLng(
-                            n.mapCoordinates!.lat,
-                            n.mapCoordinates!.lng,
-                          ),
-                        )
-                        .toList(),
-                    color: theme.terracotta.withValues(alpha: 0.85),
-                    strokeWidth: 3.4,
-                    pattern: const StrokePattern.dotted(spacingFactor: 1.8),
+                    points: curvedRoutePoints,
+                    color: theme.terracotta.withValues(alpha: 0.16),
+                    strokeWidth: 9.5,
+                    strokeCap: StrokeCap.round,
+                    strokeJoin: StrokeJoin.round,
+                  ),
+                  // Base marfil para separar limpiamente la ruta de las calles
+                  Polyline(
+                    points: curvedRoutePoints,
+                    color: theme.ivorySurface.withValues(alpha: 0.86),
+                    strokeWidth: 4.8,
+                    strokeCap: StrokeCap.round,
+                    strokeJoin: StrokeJoin.round,
+                  ),
+                  // Trazo punteado principal de la ruta
+                  Polyline(
+                    points: curvedRoutePoints,
+                    color: theme.terracotta,
+                    strokeWidth: 2.8,
+                    strokeCap: StrokeCap.round,
+                    pattern: StrokePattern.dashed(
+                      segments: const <double>[9, 6],
+                    ),
                   ),
                 ],
               ),
@@ -706,7 +729,8 @@ class _RochyRealMapTabState extends ConsumerState<RochyRealMapTab> {
         ),
 
         OpenStreetMapAttribution(
-          bottom: _droppedPoint != null ? 116 : (geoNodes.isNotEmpty ? 242 : 4),
+          bottom: bottomClearance +
+              (_droppedPoint != null ? 156 : (geoNodes.isNotEmpty ? 202 : 2)),
         ),
 
         // Barra superior: buscador real + resultados + contador
@@ -780,61 +804,6 @@ class _RochyRealMapTabState extends ConsumerState<RochyRealMapTab> {
                   ),
                 ),
               ),
-              if (geoNodes.isNotEmpty && _searchResults.isEmpty) ...<Widget>[
-                const SizedBox(height: 8),
-                () {
-                  var totalKm = 0.0;
-                  if (geoNodes.length >= 2) {
-                    const dist = Distance();
-                    for (var i = 1; i < geoNodes.length; i++) {
-                      final prev = geoNodes[i - 1].mapCoordinates!;
-                      final curr = geoNodes[i].mapCoordinates!;
-                      totalKm += dist.as(
-                        LengthUnit.Kilometer,
-                        LatLng(prev.lat, prev.lng),
-                        LatLng(curr.lat, curr.lng),
-                      );
-                    }
-                  }
-                  final kmLabel = totalKm >= 10
-                      ? '${totalKm.round()} km'
-                      : '${totalKm.toStringAsFixed(1)} km';
-                  return SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: <Widget>[
-                        if (geoNodes.length >= 2) ...<Widget>[
-                          _MapModePill(
-                            icon: Icons.route_rounded,
-                            label: _showTravelRoute
-                                ? 'Ruta · $kmLabel'
-                                : 'Ver ruta',
-                            selected: _showTravelRoute,
-                            theme: theme,
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              setState(
-                                () => _showTravelRoute = !_showTravelRoute,
-                              );
-                            },
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                        _MapModePill(
-                          icon: Icons.photo_camera_rounded,
-                          label: 'Mapa de fotos',
-                          selected: _photoPinsMode,
-                          theme: theme,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            setState(() => _photoPinsMode = !_photoPinsMode);
-                          },
-                        ),
-                      ],
-                    ),
-                  );
-                }(),
-              ],
               if (_searchResults.isNotEmpty)
                 Container(
                   margin: const EdgeInsets.only(top: 6),
@@ -918,59 +887,111 @@ class _RochyRealMapTabState extends ConsumerState<RochyRealMapTab> {
                 )
               else ...<Widget>[
                 const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: <Widget>[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: theme.ivorySurface.withValues(alpha: 0.94),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: theme.borderTint),
-                        ),
-                        child: Text(
-                          '${geoNodes.length} lugares reales · Toca el mapa para fijar',
-                          style: RochyTypography.metadata(
-                            theme.inkPrimary,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
+                () {
+                  var totalKm = 0.0;
+                  if (geoNodes.length >= 2) {
+                    const dist = Distance();
+                    for (var i = 1; i < geoNodes.length; i++) {
+                      final prev = geoNodes[i - 1].mapCoordinates!;
+                      final curr = geoNodes[i].mapCoordinates!;
+                      totalKm += dist.as(
+                        LengthUnit.Kilometer,
+                        LatLng(prev.lat, prev.lng),
+                        LatLng(curr.lat, curr.lng),
+                      );
+                    }
+                  }
+                  final kmLabel = totalKm >= 10
+                      ? '${totalKm.round()} km'
+                      : '${totalKm.toStringAsFixed(1)} km';
+                  return SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: <Widget>[
+                        if (geoNodes.length >= 2) ...<Widget>[
+                          _MapModePill(
+                            icon: Icons.route_rounded,
+                            label: _showTravelRoute
+                                ? 'Ruta · $kmLabel'
+                                : 'Ver ruta',
+                            selected: _showTravelRoute,
+                            theme: theme,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              final next = !_showTravelRoute;
+                              setState(() => _showTravelRoute = next);
+                              if (next) {
+                                _fitAllNodes(geoNodes);
+                              }
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        if (geoNodes.isNotEmpty) ...<Widget>[
+                          _MapModePill(
+                            icon: Icons.photo_camera_rounded,
+                            label: 'Fotos',
+                            selected: _photoPinsMode,
+                            theme: theme,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _photoPinsMode = !_photoPinsMode);
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: theme.ivorySurface.withValues(alpha: 0.94),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: theme.borderTint),
+                          ),
+                          child: Text(
+                            geoNodes.isEmpty
+                                ? 'Toca el mapa para fijar un lugar'
+                                : '${geoNodes.length} lugares',
+                            style: RochyTypography.metadata(
+                              theme.inkPrimary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                      ),
-                      if (unplacedPins.isNotEmpty) ...<Widget>[
-                        const SizedBox(width: 8),
-                        GestureDetector(
-                          onTap: () => _assignRealLocationToUnplaced(
-                            unplacedPins.first,
-                            theme,
-                          ),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 11,
-                              vertical: 6,
+                        if (unplacedPins.isNotEmpty) ...<Widget>[
+                          const SizedBox(width: 8),
+                          GestureDetector(
+                            onTap: () => _assignRealLocationToUnplaced(
+                              unplacedPins.first,
+                              theme,
                             ),
-                            decoration: BoxDecoration(
-                              color: theme.terracotta,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              'Ubicar "${unplacedPins.first.mapPlaceTitle}"',
-                              style: RochyTypography.metadata(
-                                Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: theme.terracotta,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                'Ubicar "${unplacedPins.first.mapPlaceTitle}"',
+                                style: RochyTypography.metadata(
+                                  Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
-                  ),
-                ),
+                    ),
+                  );
+                }(),
               ],
             ],
           ),
@@ -979,8 +1000,10 @@ class _RochyRealMapTabState extends ConsumerState<RochyRealMapTab> {
         // Controles flotantes a la derecha (Mi GPS + Ver todos)
         Positioned(
           right: 16,
-          bottom:
-              _droppedPoint != null ? 186 : (geoNodes.isNotEmpty ? 254 : 24),
+          bottom: bottomClearance +
+              (_droppedPoint != null
+                  ? 168
+                  : (geoNodes.isNotEmpty ? 208 : 12)),
           child: Column(
             children: <Widget>[
               _MapRoundAction(
@@ -1007,7 +1030,7 @@ class _RochyRealMapTabState extends ConsumerState<RochyRealMapTab> {
           Positioned(
             left: 16,
             right: 16,
-            bottom: 16,
+            bottom: bottomClearance,
             child: Container(
               padding: const EdgeInsets.all(15),
               decoration: BoxDecoration(
@@ -1144,8 +1167,8 @@ class _RochyRealMapTabState extends ConsumerState<RochyRealMapTab> {
           Positioned(
             left: 0,
             right: 0,
-            bottom: 16,
-            height: 220,
+            bottom: bottomClearance,
+            height: 196,
             child: PageView.builder(
               controller: _cardPageController,
               itemCount: geoNodes.length,
@@ -1310,6 +1333,46 @@ class _RochyRealMapTabState extends ConsumerState<RochyRealMapTab> {
     );
   }
 
+  /// Construye arcos suaves (curvas Bézier cuadráticas) entre paradas
+  /// consecutivas para que la ruta se vea fluida y orgánica sobre el mapa.
+  List<LatLng> _buildCurvedRoutePoints(List<BentoNode> geoNodes) {
+    final result = <LatLng>[];
+    if (geoNodes.length < 2) return result;
+    const stepsPerLeg = 18;
+    for (var i = 0; i < geoNodes.length - 1; i++) {
+      final a = geoNodes[i].mapCoordinates!;
+      final b = geoNodes[i + 1].mapCoordinates!;
+      final dLat = b.lat - a.lat;
+      final dLng = b.lng - a.lng;
+      final legLength = math.sqrt(dLat * dLat + dLng * dLng);
+
+      if (legLength < 1e-6) {
+        if (result.isEmpty) result.add(LatLng(a.lat, a.lng));
+        continue;
+      }
+
+      // Alternar levemente el lado de la curvatura entre tramos consecutivos.
+      final side = i.isEven ? 1.0 : -1.0;
+      final curveHeight = (legLength * 0.22).clamp(0.0, 2.8);
+      final nx = -dLng / legLength;
+      final ny = dLat / legLength;
+      final ctrlLat = (a.lat + b.lat) * 0.5 + nx * curveHeight * side;
+      final ctrlLng = (a.lng + b.lng) * 0.5 + ny * curveHeight * side;
+
+      final startStep = i == 0 ? 0 : 1;
+      for (var s = startStep; s <= stepsPerLeg; s++) {
+        final t = s / stepsPerLeg;
+        final inv = 1.0 - t;
+        final lat =
+            inv * inv * a.lat + 2 * inv * t * ctrlLat + t * t * b.lat;
+        final lng =
+            inv * inv * a.lng + 2 * inv * t * ctrlLng + t * t * b.lng;
+        result.add(LatLng(lat.clamp(-85.0, 85.0), lng.clamp(-180.0, 180.0)));
+      }
+    }
+    return result;
+  }
+
   Marker _buildMemoryMarker({
     required BentoNode node,
     required int index,
@@ -1326,36 +1389,72 @@ class _RochyRealMapTabState extends ConsumerState<RochyRealMapTab> {
       final size = isSelected ? 54.0 : 44.0;
       return Marker(
         point: LatLng(coords.lat, coords.lng),
-        width: size + 8,
-        height: size + 10,
+        width: size + 16,
+        height: size + 16,
         alignment: Alignment.center,
         child: GestureDetector(
           onTap: () => _focusGeoNode(node, index),
           child: Center(
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              width: size,
-              height: size,
-              padding: const EdgeInsets.all(2.6),
-              decoration: BoxDecoration(
-                color: isSelected ? theme.terracotta : Colors.white,
-                shape: BoxShape.circle,
-                boxShadow: <BoxShadow>[
-                  BoxShadow(
-                    color: Colors.black
-                        .withValues(alpha: isSelected ? 0.34 : 0.22),
-                    blurRadius: isSelected ? 14 : 9,
-                    offset: const Offset(0, 4),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: <Widget>[
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  width: size,
+                  height: size,
+                  padding: const EdgeInsets.all(2.6),
+                  decoration: BoxDecoration(
+                    color: isSelected ? theme.terracotta : Colors.white,
+                    shape: BoxShape.circle,
+                    boxShadow: <BoxShadow>[
+                      BoxShadow(
+                        color: Colors.black
+                            .withValues(alpha: isSelected ? 0.34 : 0.22),
+                        blurRadius: isSelected ? 14 : 9,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              child: ClipOval(
-                child: EditorialImage(
-                  imageUrl: cover,
-                  fit: BoxFit.cover,
-                  fallbackScene: EditorialFallbackScene.handsSunday,
+                  child: ClipOval(
+                    child: EditorialImage(
+                      imageUrl: cover,
+                      fit: BoxFit.cover,
+                      fallbackScene: EditorialFallbackScene.handsSunday,
+                    ),
+                  ),
                 ),
-              ),
+                if (_showTravelRoute)
+                  Positioned(
+                    top: -3,
+                    right: -3,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: theme.terracotta,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 1.8),
+                        boxShadow: <BoxShadow>[
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.24),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        '${index + 1}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          height: 1.0,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
@@ -1364,7 +1463,7 @@ class _RochyRealMapTabState extends ConsumerState<RochyRealMapTab> {
 
     return Marker(
       point: LatLng(coords.lat, coords.lng),
-      width: 158,
+      width: 168,
       height: 62,
       alignment: Alignment.topCenter,
       child: GestureDetector(
@@ -1394,7 +1493,28 @@ class _RochyRealMapTabState extends ConsumerState<RochyRealMapTab> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  if (cover.isNotEmpty)
+                  if (_showTravelRoute)
+                    Container(
+                      width: 24,
+                      height: 24,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? Colors.white
+                            : theme.terracotta,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Text(
+                        '${index + 1}',
+                        style: TextStyle(
+                          color: isSelected ? color : Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          height: 1.0,
+                        ),
+                      ),
+                    )
+                  else if (cover.isNotEmpty)
                     ClipOval(
                       child: SizedBox(
                         width: 24,

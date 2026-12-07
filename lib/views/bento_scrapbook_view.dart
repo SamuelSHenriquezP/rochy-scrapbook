@@ -85,8 +85,8 @@ class _BentoScrapbookViewState extends ConsumerState<BentoScrapbookView> {
                       _HomeScrapbookTab(),
                       _MomentsGraphTab(),
                       RochyRealMapTab(),
-                      _SettingsThemesTab(),
                       NotebookCalendarView(),
+                      _SettingsThemesTab(),
                     ],
                   ),
                 ),
@@ -2205,14 +2205,14 @@ class _MinimalBottomNavBar extends StatelessWidget {
       label: 'Mapa',
     ),
     (
-      icon: Icons.settings_outlined,
-      activeIcon: Icons.settings_rounded,
-      label: 'Ajustes',
-    ),
-    (
       icon: Icons.calendar_month_outlined,
       activeIcon: Icons.calendar_month_rounded,
       label: 'Calendario',
+    ),
+    (
+      icon: Icons.settings_outlined,
+      activeIcon: Icons.settings_rounded,
+      label: 'Ajustes',
     ),
   ];
 
