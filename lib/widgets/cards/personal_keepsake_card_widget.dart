@@ -856,6 +856,9 @@ class _PersonalKeepsakeCardWidgetState
                 return GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () {
+                    if (ref.read(bentoCanvasProvider).isActiveNotebookReadOnly) {
+                      return;
+                    }
                     HapticFeedback.selectionClick();
                     final nextGoals = List<BucketGoalItem>.of(goals);
                     nextGoals[index] = goal.copyWith(isDone: !goal.isDone);

@@ -354,28 +354,28 @@ class _BentoCardShellState extends State<BentoCardShell> {
                         );
                       } else if (details.photoFrame ==
                           BentoPhotoFrame.film35mm) {
-                        content = Container(
-                          color: const Color(0xFF191513),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 11,
-                            vertical: 4,
-                          ),
-                          child: Stack(
-                            fit: StackFit.passthrough,
-                            children: <Widget>[
-                              ClipRRect(
+                        content = Stack(
+                          fit: StackFit.passthrough,
+                          children: <Widget>[
+                            Container(
+                              color: const Color(0xFF191513),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 4,
+                              ),
+                              child: ClipRRect(
                                 borderRadius: BorderRadius.circular(4),
                                 child: content,
                               ),
-                              const Positioned.fill(
-                                child: IgnorePointer(
-                                  child: CustomPaint(
-                                    painter: _Film35mmSprocketsPainter(),
-                                  ),
+                            ),
+                            const Positioned.fill(
+                              child: IgnorePointer(
+                                child: CustomPaint(
+                                  painter: _Film35mmSprocketsPainter(),
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         );
                       }
                       return Padding(
@@ -683,17 +683,17 @@ class _Film35mmSprocketsPainter extends CustomPainter {
     const holeW = 4.5;
     const holeH = 7.0;
     const step = 14.0;
-    for (var y = 6.0; y < size.height - 6.0; y += step) {
+    for (var y = 8.0; y < size.height - 8.0; y += step) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(-8.5, y, holeW, holeH),
+          Rect.fromLTWH(3.5, y, holeW, holeH),
           const Radius.circular(1.2),
         ),
         paint,
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(size.width + 4.0, y, holeW, holeH),
+          Rect.fromLTWH(size.width - 3.5 - holeW, y, holeW, holeH),
           const Radius.circular(1.2),
         ),
         paint,

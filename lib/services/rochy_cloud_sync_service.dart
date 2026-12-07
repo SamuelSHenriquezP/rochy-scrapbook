@@ -1142,6 +1142,32 @@ class RochyCloudSyncService {
       );
     }
 
+    // Fusionar comentarios de ambos sin perder notas simultáneas
+    if (localNode.comments.isNotEmpty || remoteNode.comments.isNotEmpty) {
+      final byId = <String, BentoNodeComment>{};
+      for (final c in remoteNode.comments) {
+        if (c.id.isNotEmpty) byId[c.id] = c;
+      }
+      for (final c in localNode.comments) {
+        if (c.id.isNotEmpty) byId[c.id] = c;
+      }
+      final combinedComments = byId.values.toList()
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      merged = merged.copyWith(comments: combinedComments);
+    }
+
+    // Fusionar reacciones por autor para que cada uno conserve la suya
+    if (localNode.reactions.isNotEmpty || remoteNode.reactions.isNotEmpty) {
+      final combinedReactions = <String, String>{
+        ...other.reactions,
+        ...merged.reactions,
+      };
+      if (localOwner.isNotEmpty && localNode.reactions.containsKey(localOwner)) {
+        combinedReactions[localOwner] = localNode.reactions[localOwner]!;
+      }
+      merged = merged.copyWith(reactions: combinedReactions);
+    }
+
     if (localNode.payload is CoupleQuestionPayload &&
         remoteNode.payload is CoupleQuestionPayload) {
       final lp = localNode.payload as CoupleQuestionPayload;

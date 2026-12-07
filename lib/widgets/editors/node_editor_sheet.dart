@@ -5766,36 +5766,49 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           (value) => setState(
               () => _cardDetails = _cardDetails.copyWith(sticker: value)),
         ),
-        _appearanceChoice(
-          'Marco fotográfico',
-          theme,
-          _cardDetails.photoFrame,
-          const [
-            (BentoPhotoFrame.none, 'Sin marco'),
-            (BentoPhotoFrame.galleryMatte, 'Paspartú'),
-            (BentoPhotoFrame.film35mm, 'Película 35mm'),
-            (BentoPhotoFrame.analogDate, 'Fecha analógica'),
-          ],
-          (value) => setState(
-              () => _cardDetails = _cardDetails.copyWith(photoFrame: value)),
-        ),
-        _appearanceChoice(
-          'Tono de película',
-          theme,
-          _cardDetails.photoFilter,
-          const [
-            (PhotoFilter.original, 'Original'),
-            (PhotoFilter.kodakWarm, 'Kodak'),
-            (PhotoFilter.atardecer, 'Atardecer'),
-            (PhotoFilter.warm, 'Cálido'),
-            (PhotoFilter.linoFrio, 'Lino frío'),
-            (PhotoFilter.mono, 'B & N'),
-            (PhotoFilter.sepia, 'Sepia'),
-            (PhotoFilter.soft, 'Suave'),
-          ],
-          (value) => setState(
-              () => _cardDetails = _cardDetails.copyWith(photoFilter: value)),
-        ),
+        if (const <BentoNodeType>{
+          BentoNodeType.photoHero,
+          BentoNodeType.videoMemory,
+          BentoNodeType.photoStrip,
+          BentoNodeType.locationPin,
+          BentoNodeType.polaroidThread,
+          BentoNodeType.remindsMeOfYou,
+          BentoNodeType.cravingRecipe,
+          BentoNodeType.bookMovie,
+          BentoNodeType.wardrobeCloset,
+          BentoNodeType.flipDetail,
+        }.contains(widget.type)) ...<Widget>[
+          _appearanceChoice(
+            'Marco fotográfico',
+            theme,
+            _cardDetails.photoFrame,
+            const [
+              (BentoPhotoFrame.none, 'Sin marco'),
+              (BentoPhotoFrame.galleryMatte, 'Paspartú'),
+              (BentoPhotoFrame.film35mm, 'Película 35mm'),
+              (BentoPhotoFrame.analogDate, 'Fecha analógica'),
+            ],
+            (value) => setState(
+                () => _cardDetails = _cardDetails.copyWith(photoFrame: value)),
+          ),
+          _appearanceChoice(
+            'Tono de película',
+            theme,
+            _cardDetails.photoFilter,
+            const [
+              (PhotoFilter.original, 'Original'),
+              (PhotoFilter.kodakWarm, 'Kodak'),
+              (PhotoFilter.atardecer, 'Atardecer'),
+              (PhotoFilter.warm, 'Cálido'),
+              (PhotoFilter.linoFrio, 'Lino frío'),
+              (PhotoFilter.mono, 'B & N'),
+              (PhotoFilter.sepia, 'Sepia'),
+              (PhotoFilter.soft, 'Suave'),
+            ],
+            (value) => setState(
+                () => _cardDetails = _cardDetails.copyWith(photoFilter: value)),
+          ),
+        ],
         const SizedBox(height: 16),
         _sectionLabel('Tamaño en el cuaderno', theme),
         BentoSizeControls(

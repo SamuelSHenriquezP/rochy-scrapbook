@@ -611,18 +611,24 @@ class _ExportCardImageSheetBodyState
       if (byteData == null) throw StateError('No se pudo codificar PNG.');
       final bytes = byteData.buffer.asUint8List();
 
+      final safeName = 'us_card_${DateTime.now().millisecondsSinceEpoch}.png';
       if (kIsWeb) {
-        if (!mounted) return;
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            content: Text('Imagen generada (compartir disponible en móvil).'),
+        await SharePlus.instance.share(
+          ShareParams(
+            files: <XFile>[
+              XFile.fromData(
+                bytes,
+                mimeType: 'image/png',
+                name: safeName,
+              ),
+            ],
+            text: widget.node.displayTitle,
           ),
         );
         return;
       }
 
       final dir = await getTemporaryDirectory();
-      final safeName = 'us_card_${DateTime.now().millisecondsSinceEpoch}.png';
       final file = File('${dir.path}/$safeName');
       await file.writeAsBytes(bytes, flush: true);
 
