@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../models/bento_node.dart';
+import '../../models/photo_tone.dart';
 import '../../providers/bento_canvas_provider.dart';
 import '../../services/location_service.dart';
 import '../../services/media_and_auth_service.dart';
@@ -5764,6 +5765,36 @@ class _NodeEditorSheetBodyState extends ConsumerState<_NodeEditorSheetBody> {
           ],
           (value) => setState(
               () => _cardDetails = _cardDetails.copyWith(sticker: value)),
+        ),
+        _appearanceChoice(
+          'Marco fotográfico',
+          theme,
+          _cardDetails.photoFrame,
+          const [
+            (BentoPhotoFrame.none, 'Sin marco'),
+            (BentoPhotoFrame.galleryMatte, 'Paspartú'),
+            (BentoPhotoFrame.film35mm, 'Película 35mm'),
+            (BentoPhotoFrame.analogDate, 'Fecha analógica'),
+          ],
+          (value) => setState(
+              () => _cardDetails = _cardDetails.copyWith(photoFrame: value)),
+        ),
+        _appearanceChoice(
+          'Tono de película',
+          theme,
+          _cardDetails.photoFilter,
+          const [
+            (PhotoFilter.original, 'Original'),
+            (PhotoFilter.kodakWarm, 'Kodak'),
+            (PhotoFilter.atardecer, 'Atardecer'),
+            (PhotoFilter.warm, 'Cálido'),
+            (PhotoFilter.linoFrio, 'Lino frío'),
+            (PhotoFilter.mono, 'B & N'),
+            (PhotoFilter.sepia, 'Sepia'),
+            (PhotoFilter.soft, 'Suave'),
+          ],
+          (value) => setState(
+              () => _cardDetails = _cardDetails.copyWith(photoFilter: value)),
         ),
         const SizedBox(height: 16),
         _sectionLabel('Tamaño en el cuaderno', theme),

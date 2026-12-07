@@ -1,5 +1,6 @@
 import '../services/map_links.dart';
 import 'package:flutter/foundation.dart';
+import 'photo_tone.dart';
 
 part 'keepsake_payloads.dart';
 part 'personal_keepsake_payloads.dart';
@@ -289,6 +290,21 @@ enum BentoCardSticker {
       };
 }
 
+/// Marco fotográfico artesanal opcional sobre tarjetas de foto o video.
+enum BentoPhotoFrame {
+  none,
+  galleryMatte,
+  film35mm,
+  analogDate;
+
+  String get label => switch (this) {
+        BentoPhotoFrame.none => 'Sin marco',
+        BentoPhotoFrame.galleryMatte => 'Paspartú',
+        BentoPhotoFrame.film35mm => 'Película 35mm',
+        BentoPhotoFrame.analogDate => 'Fecha analógica',
+      };
+}
+
 @immutable
 class BentoCardDetails {
   const BentoCardDetails({
@@ -296,24 +312,32 @@ class BentoCardDetails {
     this.shadow = BentoCardShadow.automatic,
     this.paperGrain = BentoPaperGrain.inherit,
     this.sticker = BentoCardSticker.none,
+    this.photoFrame = BentoPhotoFrame.none,
+    this.photoFilter = PhotoFilter.original,
   });
 
   final BentoCardBorder border;
   final BentoCardShadow shadow;
   final BentoPaperGrain paperGrain;
   final BentoCardSticker sticker;
+  final BentoPhotoFrame photoFrame;
+  final PhotoFilter photoFilter;
 
   BentoCardDetails copyWith({
     BentoCardBorder? border,
     BentoCardShadow? shadow,
     BentoPaperGrain? paperGrain,
     BentoCardSticker? sticker,
+    BentoPhotoFrame? photoFrame,
+    PhotoFilter? photoFilter,
   }) =>
       BentoCardDetails(
         border: border ?? this.border,
         shadow: shadow ?? this.shadow,
         paperGrain: paperGrain ?? this.paperGrain,
         sticker: sticker ?? this.sticker,
+        photoFrame: photoFrame ?? this.photoFrame,
+        photoFilter: photoFilter ?? this.photoFilter,
       );
 
   Map<String, dynamic> toJson() => {
@@ -322,6 +346,9 @@ class BentoCardDetails {
         if (paperGrain != BentoPaperGrain.inherit)
           'paperGrain': paperGrain.name,
         if (sticker != BentoCardSticker.none) 'sticker': sticker.name,
+        if (photoFrame != BentoPhotoFrame.none) 'photoFrame': photoFrame.name,
+        if (photoFilter != PhotoFilter.original)
+          'photoFilter': photoFilter.name,
       };
 
   factory BentoCardDetails.fromJson(Map<Object?, Object?> json) =>
@@ -334,6 +361,10 @@ class BentoCardDetails {
             BentoPaperGrain.inherit,
         sticker: BentoCardSticker.values.asNameMap()[json['sticker']] ??
             BentoCardSticker.none,
+        photoFrame: BentoPhotoFrame.values.asNameMap()[json['photoFrame']] ??
+            BentoPhotoFrame.none,
+        photoFilter: PhotoFilter.values.asNameMap()[json['photoFilter']] ??
+            PhotoFilter.original,
       );
 }
 

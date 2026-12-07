@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../models/bento_node.dart';
+import '../../models/photo_tone.dart';
 import '../../theme/rochy_theme.dart';
 
 /// Estado visual de un nodo dentro del grafo relacional tras pulsación prolongada.
@@ -163,39 +164,56 @@ class _BentoCardShellState extends State<BentoCardShell> {
           )
         : null;
 
+    final warmInk = widget.theme.espresso;
     final styleShadows = switch (details.shadow) {
       BentoCardShadow.hidden => const <BoxShadow>[],
-      BentoCardShadow.soft => const [
+      BentoCardShadow.soft => <BoxShadow>[
           BoxShadow(
-            color: Color(0x1C2D1E16),
-            blurRadius: 10,
+            color: warmInk.withValues(alpha: 0.08),
+            blurRadius: 4,
+            offset: const Offset(0, 1.5),
+          ),
+          BoxShadow(
+            color: warmInk.withValues(alpha: 0.10),
+            blurRadius: 14,
             spreadRadius: -2,
-            offset: Offset(0, 4),
+            offset: const Offset(0, 6),
           ),
         ],
-      BentoCardShadow.deep => const [
+      BentoCardShadow.deep => <BoxShadow>[
           BoxShadow(
-            color: Color(0x442D1E16),
-            blurRadius: 18,
+            color: warmInk.withValues(alpha: 0.14),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+          BoxShadow(
+            color: warmInk.withValues(alpha: 0.24),
+            blurRadius: 22,
             spreadRadius: -2,
-            offset: Offset(0, 9),
+            offset: const Offset(0, 11),
           ),
         ],
       BentoCardShadow.automatic => <BoxShadow>[
           if (design != BentoCardDesign.outlined &&
-              design != BentoCardDesign.matte)
-            const BoxShadow(
-              color: Color(0x142D1E16),
-              blurRadius: 16,
-              spreadRadius: -3,
-              offset: Offset(0, 8),
+              design != BentoCardDesign.matte) ...<BoxShadow>[
+            BoxShadow(
+              color: warmInk.withValues(alpha: 0.06),
+              blurRadius: 3,
+              offset: const Offset(0, 1),
             ),
+            BoxShadow(
+              color: warmInk.withValues(alpha: 0.10),
+              blurRadius: 18,
+              spreadRadius: -3,
+              offset: const Offset(0, 8),
+            ),
+          ],
           if (design == BentoCardDesign.softGlow)
             BoxShadow(
-              color: widget.backgroundColor.withValues(alpha: 0.34),
-              blurRadius: 22,
+              color: widget.backgroundColor.withValues(alpha: 0.36),
+              blurRadius: 24,
               spreadRadius: 1,
-              offset: const Offset(0, 6),
+              offset: const Offset(0, 7),
             ),
         ],
     };
@@ -302,18 +320,113 @@ class _BentoCardShellState extends State<BentoCardShell> {
                         ),
                       ),
                     if (showGrain && showFrame) grain,
-                    Padding(
-                      padding: showFrame
-                          ? widget.padding.add(const EdgeInsets.all(6))
-                          : widget.padding,
-                      child: showFrame
-                          ? ClipRRect(
+                    () {
+                      Widget content = widget.child;
+                      if (details.photoFilter != PhotoFilter.original) {
+                        content = ColorFiltered(
+                          colorFilter: ColorFilter.matrix(
+                            details.photoFilter.matrix(),
+                          ),
+                          child: content,
+                        );
+                      }
+                      if (details.photoFrame == BentoPhotoFrame.galleryMatte) {
+                        content = Container(
+                          color: widget.theme.ivorySurface,
+                          padding: const EdgeInsets.all(11),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                color: widget.theme.borderTint,
+                                width: 0.8,
+                              ),
                               borderRadius: BorderRadius.circular(
-                                  math.max(0, effectiveRadius - 6)),
-                              child: widget.child,
-                            )
-                          : widget.child,
-                    ),
+                                math.max(4, effectiveRadius - 12),
+                              ),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(
+                                math.max(4, effectiveRadius - 12),
+                              ),
+                              child: content,
+                            ),
+                          ),
+                        );
+                      } else if (details.photoFrame ==
+                          BentoPhotoFrame.film35mm) {
+                        content = Container(
+                          color: const Color(0xFF191513),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 4,
+                          ),
+                          child: Stack(
+                            fit: StackFit.passthrough,
+                            children: <Widget>[
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(4),
+                                child: content,
+                              ),
+                              const Positioned.fill(
+                                child: IgnorePointer(
+                                  child: CustomPaint(
+                                    painter: _Film35mmSprocketsPainter(),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+                      return Padding(
+                        padding: showFrame
+                            ? widget.padding.add(const EdgeInsets.all(6))
+                            : widget.padding,
+                        child: showFrame
+                            ? ClipRRect(
+                                borderRadius: BorderRadius.circular(
+                                    math.max(0, effectiveRadius - 6)),
+                                child: content,
+                              )
+                            : content,
+                      );
+                    }(),
+                    if (details.photoFrame == BentoPhotoFrame.analogDate &&
+                        node != null)
+                      Positioned(
+                        right: 12,
+                        bottom: 10,
+                        child: IgnorePointer(
+                          child: _AnalogDateStamp(date: node.createdAt),
+                        ),
+                      ),
+                    // Filo superior de luz sutil sobre papel claro / cristal
+                    if (design != BentoCardDesign.matte &&
+                        (!widget.mediaFrame ||
+                            design == BentoCardDesign.glassTint))
+                      Positioned(
+                        left: 12,
+                        right: 12,
+                        top: 0,
+                        height: 1.1,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: <Color>[
+                                  Colors.white.withValues(alpha: 0.0),
+                                  Colors.white.withValues(
+                                    alpha: design == BentoCardDesign.glassTint
+                                        ? 0.65
+                                        : 0.36,
+                                  ),
+                                  Colors.white.withValues(alpha: 0.0),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     if (showGrain && !widget.mediaFrame) grain,
                     if (details.sticker != BentoCardSticker.none)
                       _CardArtisanalSticker(
@@ -555,6 +668,67 @@ class _CardArtisanalSticker extends StatelessWidget {
             ),
           ),
       },
+    );
+  }
+}
+
+class _Film35mmSprocketsPainter extends CustomPainter {
+  const _Film35mmSprocketsPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xFFF5EFE7).withValues(alpha: 0.55)
+      ..style = PaintingStyle.fill;
+    const holeW = 4.5;
+    const holeH = 7.0;
+    const step = 14.0;
+    for (var y = 6.0; y < size.height - 6.0; y += step) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(-8.5, y, holeW, holeH),
+          const Radius.circular(1.2),
+        ),
+        paint,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(size.width + 4.0, y, holeW, holeH),
+          const Radius.circular(1.2),
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _Film35mmSprocketsPainter oldDelegate) => false;
+}
+
+class _AnalogDateStamp extends StatelessWidget {
+  const _AnalogDateStamp({required this.date});
+
+  final DateTime date;
+
+  @override
+  Widget build(BuildContext context) {
+    final local = date.toLocal();
+    final yy = (local.year % 100).toString().padLeft(2, '0');
+    final mm = local.month.toString().padLeft(2, '0');
+    final dd = local.day.toString().padLeft(2, '0');
+    return Text(
+      "'$yy $mm $dd",
+      style: TextStyle(
+        fontFamily: 'monospace',
+        fontSize: 10.5,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.4,
+        color: const Color(0xFFFF9E44).withValues(alpha: 0.88),
+        shadows: const <Shadow>[
+          Shadow(color: Color(0x99FF6D1A), blurRadius: 6),
+          Shadow(color: Color(0xAA000000), blurRadius: 3),
+        ],
+      ),
     );
   }
 }

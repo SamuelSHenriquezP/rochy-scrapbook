@@ -8,7 +8,10 @@ double photoStraightenScale(double radians, double aspectRatio) {
 enum PhotoFilter {
   original('Original', 1, 1, 0, 0),
   warm('Cálido', 1.12, 1.03, 0, .55),
+  kodakWarm('Kodak', 1.16, 1.08, .03, .68),
+  atardecer('Atardecer', 1.18, 1.04, -.01, .92),
   cool('Frío', .91, 1.05, 0, -.55),
+  linoFrio('Lino frío', .84, .96, .05, -.38),
   mono('Blanco y negro', 0, 1.10, 0, 0),
   sepia('Sepia', 0, .94, .04, .85),
   soft('Suave', .78, .82, .07, .15),

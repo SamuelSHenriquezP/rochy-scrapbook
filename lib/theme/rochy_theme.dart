@@ -424,7 +424,8 @@ abstract final class RochyTypography {
       GoogleFonts.inter(
         fontSize: fontSize,
         fontWeight: fontWeight,
-        letterSpacing: 0.15,
+        letterSpacing: 0.2,
+        fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
         color: color,
       );
 

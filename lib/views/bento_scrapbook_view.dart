@@ -50,20 +50,45 @@ class BentoScrapbookView extends ConsumerWidget {
           coverImageUrl: canvas.entity.coverImageUrl,
           child: SafeArea(
             bottom: false,
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () =>
-                  ref.read(bentoCanvasProvider.notifier).clearNodeFocus(),
-              child: IndexedStack(
-                index: canvas.activeTabIndex,
-                children: const <Widget>[
-                  _HomeScrapbookTab(),
-                  _MomentsGraphTab(),
-                  RochyRealMapTab(),
-                  _SettingsThemesTab(),
-                  NotebookCalendarView(),
-                ],
-              ),
+            child: Stack(
+              children: <Widget>[
+                GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () =>
+                      ref.read(bentoCanvasProvider.notifier).clearNodeFocus(),
+                  child: _SmoothTabStack(
+                    index: canvas.activeTabIndex,
+                    children: const <Widget>[
+                      _HomeScrapbookTab(),
+                      _MomentsGraphTab(),
+                      RochyRealMapTab(),
+                      _SettingsThemesTab(),
+                      NotebookCalendarView(),
+                    ],
+                  ),
+                ),
+                // Velo superior muy sutil para que las tarjetas se desvanezcan al subir
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: 16,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: <Color>[
+                            theme.canvasBackground.withValues(alpha: 0.72),
+                            theme.canvasBackground.withValues(alpha: 0.0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -2196,58 +2221,83 @@ class _MinimalBottomNavBar extends StatelessWidget {
               ),
               child: SizedBox(
                 height: 62,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: List<Widget>.generate(_items.length, (index) {
-                    final item = _items[index];
-                    final isActive = index == currentIndex;
-                    final color =
-                        isActive ? theme.brandAccent : theme.inkSecondary;
-
-                    return Expanded(
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(24),
-                        onTap: () => onSelect(index),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: <Widget>[
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 200),
-                              curve: Curves.easeOutCubic,
-                              padding: EdgeInsets.symmetric(
-                                horizontal: isActive ? 13 : 6,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isActive
-                                    ? theme.brandAccent.withValues(alpha: 0.14)
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Icon(
-                                isActive ? item.activeIcon : item.icon,
-                                size: 20,
-                                color: color,
-                              ),
+                child: Stack(
+                  children: <Widget>[
+                    // Filo superior de luz sutil sobre el dock flotante
+                    Positioned(
+                      left: 22,
+                      right: 22,
+                      top: 0,
+                      height: 1.0,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: <Color>[
+                                Colors.white.withValues(alpha: 0.0),
+                                Colors.white.withValues(alpha: 0.55),
+                                Colors.white.withValues(alpha: 0.0),
+                              ],
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              item.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: RochyTypography.metadata(
-                                color,
-                                fontSize: 10.4,
-                                fontWeight: isActive
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
-                    );
-                  }),
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: List<Widget>.generate(_items.length, (index) {
+                        final item = _items[index];
+                        final isActive = index == currentIndex;
+                        final color =
+                            isActive ? theme.brandAccent : theme.inkSecondary;
+
+                        return Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(24),
+                            onTap: () => onSelect(index),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: <Widget>[
+                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeOutBack,
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: isActive ? 13 : 6,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isActive
+                                        ? theme.brandAccent
+                                            .withValues(alpha: 0.14)
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Icon(
+                                    isActive ? item.activeIcon : item.icon,
+                                    size: 20,
+                                    color: color,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  item.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: RochyTypography.metadata(
+                                    color,
+                                    fontSize: 10.4,
+                                    fontWeight: isActive
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -2370,6 +2420,40 @@ class _AtmospherePatternPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _AtmospherePatternPainter oldDelegate) =>
       oldDelegate.mode != mode || oldDelegate.color != color;
+}
+
+/// Mantiene vivas las 5 pestañas preservando scroll y mapa, pero con transición
+/// suave de opacidad al cambiar de vista.
+class _SmoothTabStack extends StatelessWidget {
+  const _SmoothTabStack({
+    required this.index,
+    required this.children,
+  });
+
+  final int index;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: List<Widget>.generate(children.length, (i) {
+        final active = i == index;
+        return IgnorePointer(
+          ignoring: !active,
+          child: TickerMode(
+            enabled: active,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 210),
+              curve: Curves.easeOutCubic,
+              opacity: active ? 1.0 : 0.0,
+              child: children[i],
+            ),
+          ),
+        );
+      }),
+    );
+  }
 }
 
 /// Pantalla de bloqueo biométrico íntimo cuando está activado en Ajustes.
